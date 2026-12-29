@@ -100,7 +100,7 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 
 ## Phase 1 Landing and Bronze
 
-- **Landing Simulator:** [`src/notebooks/landing_simulator.ipynb`](src/notebooks/landing_simulator.ipynb) (parameterized with `catalog`, `batch_num`, `rows_per_batch`). Lands dimensions once in `batch_001` and splits facts into 3 disjoint batches with 3 injected bad rows per fact batch (null key, invalid value, duplicate). Excludes `cardNumber` and `customerID` PII by aggregating `sales_transactions` pre-landing.
+- **Landing Simulator:** [`src/notebooks/landing_simulator.ipynb`](src/notebooks/landing_simulator.ipynb) (parameterized with `catalog`, `batch_num`, `rows_per_batch`). `batch_num` defaults to `auto`, which lands the next missing batch; a job can also pass `1`-`3`. Entities already landed for a batch are skipped, so a rerun cannot create duplicate files. Lands dimensions once in `batch_001` and splits facts into 3 disjoint batches with 3 injected bad rows per fact batch (null key, invalid value, duplicate). Excludes `cardNumber` and `customerID` PII by aggregating `sales_transactions` pre-landing.
 - **Lakeflow Spark Declarative Pipeline:** `meridian_t11_pipeline` (`6382683d-6ced-44bf-9cac-2893fcad427c`, serverless, triggered, event log at `meridian_t11.ops.pipeline_event_log`). Source SQL definitions in `src/pipeline/`: `bronze_reviews.sql`, `bronze_franchise_monthly_revenue.sql`, `bronze_franchises.sql`, `bronze_suppliers.sql`. Every Bronze table preserves raw business columns and appends `_source_file`, `_ingested_at`, and `_batch_num`.
 - **Verified Volume Batches & Bronze Row Counts:**
 
@@ -124,16 +124,16 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 - **Data Types:** IDs cast to `INT`/`BIGINT`; timestamps to `TIMESTAMP`; reporting dates to `DATE`/`STRING` (`yyyy-MM`); coordinates to `DOUBLE`; revenue to `DECIMAL(12,2)`; flags to `BOOLEAN`.
 - **Uniqueness & Deduplication:**
   - `silver.reviews`: guaranteed **1 row per `review_id`** (earliest `_batch_num`, `_ingested_at` kept). Raw duplicate *review text* across different `review_id`s is flagged via `is_duplicate_text` rather than deleted.
-  - `silver.franchise_monthly_revenue`: guaranteed **1 row per `(franchise_id, revenue_month)`**.
+  - `silver.franchise_monthly_revenue`: guaranteed **1 row per `(franchise_id, reporting_month)`**. `revenue_month` keeps the untouched source month (`2024-05`); `reporting_month` uses the same batch-to-month rule as reviews (`batch 1 → 2024-03`, `batch 2 → 2024-04`, `batch 3 → 2024-05`), so both facts cover the same months. The simulator lands a disjoint third of each franchise's transactions per batch (`pmod(transactionID, 3)`). The monthly revenue trend is therefore synthetic; only the total is real.
   - `silver.franchises`: guaranteed **1 row per `franchise_id`**.
   - `silver.suppliers`: **1 active row per `supplier_id`** (`__END_AT IS NULL`), full history preserved as SCD Type 2.
 - **Data Quality Expectations & Justified Actions:**
-  - `silver.reviews`: `valid_review_id` (`DROP ROW` — no PK), `non_empty_review_text` (`DROP ROW` — corrupts sentiment/length KPIs), `valid_franchise_id` (`DROP ROW` — breaks country row filter & join), `reasonable_review_date` (`WARN` — tracks anomalies without losing feedback).
+  - `silver.reviews`: `valid_review_id` (`DROP ROW` — no PK), `non_empty_review_text` (`DROP ROW` — corrupts sentiment/length KPIs), `valid_franchise_id` (`DROP ROW` — breaks country row filter & join), `sentiment_scored` (`WARN` — keeps the review when the AI function returns no result), `reasonable_review_date` (`WARN` — tracks anomalies without losing feedback).
   - `silver.franchise_monthly_revenue`: `valid_franchise_id` (`DROP ROW`), `non_negative_revenue` (`DROP ROW`), `positive_tx_count` (`DROP ROW`), `valid_revenue_month` (`WARN`).
   - `silver.franchises`: `valid_franchise_id` (`FAIL UPDATE` — dimension integrity is critical), `valid_country` (`WARN`).
 - **Quarantine & Reconciliation (`meridian_t11.ops`):** Every dropped and duplicate fact row is captured with `quarantine_reason` in `ops.quarantine_reviews` and `ops.quarantine_franchise_monthly_revenue`, reconciling `Bronze = Silver + Quarantine`.
 - **History / SCD Type 2 Rule:** `silver.suppliers` uses `AUTO CDC INTO ... STORED AS SCD TYPE 2 TRACK HISTORY ON is_approved`, sequenced by `effective_at` (`2024-03-01` for `batch_001`, `2024-04-01` for `batch_002`, `2024-05-01` for `batch_003`) to enable exact point-in-time joins (`__START_AT`, `__END_AT`) and demonstrate **>2 versions** (`4000000`–`4000001`: `Y → N → Y`).
-- **Package 11 Advanced Challenges (Silver):** Text cleansing, empty/duplicate-text flags, char/word counts, bakery/CX keyword array (`mentioned_keywords`), and Databricks `ai_analyze_sentiment()` scored once and persisted as `sentiment_label` + numeric `sentiment_score` (`+1.0` / `0.0` / `-1.0`).
+- **Package 11 Advanced Challenges (Silver):** Text cleansing, empty/duplicate-text flags, char/word counts, bakery/CX keyword array (`mentioned_keywords`), and Databricks `ai_analyze_sentiment()`. Scoring runs in the private streaming table `silver_review_sentiment`, so each landed row is scored once and later updates score only new rows (a full refresh of that table rescores everything). Results are stored as `sentiment_label` and numeric `sentiment_score` (`positive` = `+1.0`, `neutral`/`mixed` = `0.0`, `negative` = `-1.0`). If the AI function returns nothing, both stay `NULL` and are never counted as neutral.
 
 
 

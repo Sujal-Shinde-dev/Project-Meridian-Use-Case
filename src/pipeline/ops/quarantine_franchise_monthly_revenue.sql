@@ -9,13 +9,14 @@ WITH ranked AS (
       WHEN franchiseID IS NULL OR franchiseID <= 0 THEN 1
       WHEN total_revenue < 0 THEN 1
       WHEN transaction_count <= 0 THEN 1
-      ELSE ROW_NUMBER() OVER (PARTITION BY franchiseID, revenue_month ORDER BY _batch_num ASC, _ingested_at ASC)
+      ELSE ROW_NUMBER() OVER (PARTITION BY franchiseID, revenue_month, _batch_num ORDER BY _ingested_at ASC)
     END AS _dedup_rn
   FROM meridian_t11.bronze.franchise_monthly_revenue
 )
 SELECT
   CAST(franchiseID AS BIGINT) AS franchise_id,
   CAST(revenue_month AS STRING) AS revenue_month,
+  DATE_FORMAT(add_months(TRY_CAST(CONCAT(revenue_month, '-01') AS DATE), _batch_num - 3), 'yyyy-MM') AS reporting_month,
   CAST(transaction_count AS BIGINT) AS transaction_count,
   CAST(total_units AS BIGINT) AS total_units,
   CAST(total_revenue AS DECIMAL(12, 2)) AS total_revenue,

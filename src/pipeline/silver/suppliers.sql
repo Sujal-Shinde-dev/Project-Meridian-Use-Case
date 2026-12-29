@@ -10,7 +10,7 @@ SELECT
   UPPER(TRIM(size)) AS supplier_size,
   CAST(longitude AS DOUBLE) AS longitude,
   CAST(latitude AS DOUBLE) AS latitude,
-  UPPER(TRIM(approved)) AS is_approved,
+  CASE UPPER(TRIM(approved)) WHEN 'Y' THEN TRUE WHEN 'N' THEN FALSE END AS is_approved,
   add_months(TIMESTAMP '2024-05-01 00:00:00', _batch_num - 3) AS effective_at,
   _batch_num
 FROM STREAM(meridian_t11.bronze.suppliers)

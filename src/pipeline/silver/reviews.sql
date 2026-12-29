@@ -25,10 +25,31 @@ QUALIFY
   OR franchiseID <= 0
   OR ROW_NUMBER() OVER (PARTITION BY new_id ORDER BY _batch_num ASC, _ingested_at ASC) = 1;
 
-CREATE OR REFRESH MATERIALIZED VIEW meridian_t11.silver.reviews
+-- Sentiment is scored in a streaming table so each landed row calls the AI function once, not on every refresh.
+CREATE OR REFRESH PRIVATE STREAMING TABLE silver_review_sentiment
+COMMENT 'AI sentiment per landed review row; NULL sentiment_label means the AI function returned no result'
+AS
+SELECT
+  CAST(new_id AS INT) AS review_id,
+  ai_analyze_sentiment(TRIM(REGEXP_REPLACE(review, '\\s+', ' '))) AS sentiment_label
+FROM STREAM(meridian_t11.bronze.reviews)
+WHERE
+  new_id IS NOT NULL
+  AND franchiseID > 0
+  AND TRIM(REGEXP_REPLACE(review, '\\s+', ' ')) <> '';
+
+CREATE OR REFRESH MATERIALIZED VIEW meridian_t11.silver.reviews (
+  CONSTRAINT sentiment_scored EXPECT (sentiment_label IS NOT NULL)
+)
 COMMENT 'Validated, deduplicated customer reviews with text features and Databricks AI sentiment (1 row per review_id)'
 AS
-WITH enriched AS (
+WITH sentiment AS (
+  -- a duplicate landed row is scored too, so collapse to one label per review
+  SELECT review_id, MAX(sentiment_label) AS sentiment_label
+  FROM silver_review_sentiment
+  GROUP BY review_id
+),
+enriched AS (
   SELECT
     review_id,
     franchise_id,
@@ -59,14 +80,13 @@ WITH enriched AS (
       ),
       x -> x IS NOT NULL
     ) AS mentioned_keywords,
-    COALESCE(ai_analyze_sentiment(review_text_clean), 'neutral') AS sentiment_label,
     _batch_num,
     _source_file,
     _ingested_at
   FROM silver_reviews_dedup
 )
 SELECT
-  review_id,
+  enriched.review_id,
   franchise_id,
   review_text_clean,
   review_date,
@@ -82,9 +102,11 @@ SELECT
   CASE sentiment_label
     WHEN 'positive' THEN 1.0
     WHEN 'negative' THEN -1.0
-    ELSE 0.0
+    WHEN 'neutral' THEN 0.0
+    WHEN 'mixed' THEN 0.0
   END AS sentiment_score,
   _batch_num,
   _source_file,
   _ingested_at
-FROM enriched;
+FROM enriched
+LEFT JOIN sentiment ON enriched.review_id = sentiment.review_id;

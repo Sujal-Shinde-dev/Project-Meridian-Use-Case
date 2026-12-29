@@ -98,4 +98,24 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 - Project Meridian Trainee Brief (v1.0, October 2026) & Package 11 Assignment Sheet (`samples.bakehouse`).
 - Verified workspace metadata and profiling queries executed on `2026-12-29` against `https://dbc-20f83faf-a468.cloud.databricks.com`.
 
+## Phase 1 Landing and Bronze
+
+- **Landing Simulator:** [`src/notebooks/landing_simulator.ipynb`](src/notebooks/landing_simulator.ipynb) (parameterized with `catalog`, `batch_num`, `rows_per_batch`). Lands dimensions once in `batch_001` and splits facts into 3 disjoint batches with 3 injected bad rows per fact batch (null key, invalid value, duplicate). Excludes `cardNumber` and `customerID` PII by aggregating `sales_transactions` pre-landing.
+- **Lakeflow Spark Declarative Pipeline:** `meridian_t11_pipeline` (`6382683d-6ced-44bf-9cac-2893fcad427c`, serverless, triggered, event log at `meridian_t11.ops.pipeline_event_log`). Source SQL definitions in `src/pipeline/`: `bronze_reviews.sql`, `bronze_franchise_monthly_revenue.sql`, `bronze_franchises.sql`, `bronze_suppliers.sql`. Every Bronze table preserves raw business columns and appends `_source_file`, `_ingested_at`, and `_batch_num`.
+- **Verified Volume Batches & Bronze Row Counts:**
+
+| Bronze Table | Volume Batches | Rows per `_batch_num` | Total |
+|---|---|---|---|
+| `meridian_t11.bronze.reviews` | `batch_001`, `batch_002`, `batch_003` | `1`: 71 · `2`: 71 · `3`: 71 *(68 valid + 3 bad each)* | **213** |
+| `meridian_t11.bronze.franchise_monthly_revenue` | `batch_001`, `batch_002`, `batch_003` | `1`: 19 · `2`: 19 · `3`: 19 *(16 valid + 3 bad each)* | **57** |
+| `meridian_t11.bronze.franchises` | `batch_001` *(once)* | `1`: 48 | **48** |
+| `meridian_t11.bronze.suppliers` | `batch_001` *(once)* | `1`: 27 | **27** |
+
+- **Incremental Append-Only & Time-Travel Proof (`meridian_t11.bronze.reviews`):**
+  - `DESCRIBE HISTORY`: versions `2` (`epochId: 0`), `3` (`epochId: 1`), and `4` (`epochId: 2`) are all `STREAMING UPDATE` (`outputMode: Append`, `isBlindAppend: true`), each adding `1` file and **71** rows.
+  - Time travel: `VERSION AS OF 0` → `0` rows · `VERSION AS OF 1` → `0` rows · `VERSION AS OF 2` → **71** rows · current (`v4`) → **213** rows.
+- **Design Deviation — Reporting Month for MoM Change (Package 11):** Because all raw `media_customer_reviews` rows fall in May 2024 only (`2024-05-20` to `2024-05-31`), raw month-on-month change has only one month (`NULL` delta). Rather than mutating raw Bronze dates, Phase 1 Bronze retains untouched source timestamps, and **Phase 2 Silver** adds a derived `reporting_date = add_months(review_date, _batch_num - 3)` (`batch 1 → 2024-03`, `batch 2 → 2024-04`, `batch 3 → 2024-05`). Across the 3 batches, **20 franchises appear in all 3 months** (e.g. `3000012`: `1 → 3 → 2`), enabling meaningful non-null MoM change in Visual Data Prep.
+- **Evidence Saved:** [`evidence/p1_volume_batches.png`](evidence/p1_volume_batches.png), [`evidence/p1_pipeline_graph.jpg`](evidence/p1_pipeline_graph.jpg), [`evidence/p1_delta_history.png`](evidence/p1_delta_history.png), [`evidence/p1_time_travel.png`](evidence/p1_time_travel.png).
+
+
 

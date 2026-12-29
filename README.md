@@ -101,7 +101,7 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 ## Phase 1 Landing and Bronze
 
 - **Landing Simulator:** [`src/notebooks/landing_simulator.ipynb`](src/notebooks/landing_simulator.ipynb) (parameterized with `catalog`, `batch_num`, `rows_per_batch`). `batch_num` defaults to `auto`, which lands the next missing batch; a job can also pass `1`-`3`. Entities already landed for a batch are skipped, so a rerun cannot create duplicate files. Lands dimensions once in `batch_001` and splits facts into 3 disjoint batches with 3 injected bad rows per fact batch (null key, invalid value, duplicate). Excludes `cardNumber` and `customerID` PII by aggregating `sales_transactions` pre-landing.
-- **Lakeflow Spark Declarative Pipeline:** `meridian_t11_pipeline` (`6382683d-6ced-44bf-9cac-2893fcad427c`, serverless, triggered, event log at `meridian_t11.ops.pipeline_event_log`). Source SQL definitions in `src/pipeline/`: `bronze/reviews.sql`, `bronze/franchise_monthly_revenue.sql`, `bronze/franchises.sql`, `bronze/suppliers.sql`. Every Bronze table preserves raw business columns and appends `_source_file`, `_ingested_at`, and `_batch_num`.
+- **Lakeflow Spark Declarative Pipeline:** `meridian_t11_pipeline` (`6382683d-6ced-44bf-9cac-2893fcad427c`, serverless, triggered, event log at `meridian_t11.ops.pipeline_event_log`). Source notebooks in `src/pipeline/` (SQL for Bronze, Silver and ops, PySpark for Gold): `bronze/reviews.ipynb`, `bronze/franchise_monthly_revenue.ipynb`, `bronze/franchises.ipynb`, `bronze/suppliers.ipynb`. Every Bronze table preserves raw business columns and appends `_source_file`, `_ingested_at`, and `_batch_num`.
 - **Verified Volume Batches & Bronze Row Counts:**
 
 | Bronze Table | Volume Batches | Rows per `_batch_num` | Total |
@@ -233,7 +233,7 @@ The diagram shows the main columns only.
 
 ### Metric view
 
-[`src/metric_views/mv_bakehouse_voice.sql`](src/metric_views/mv_bakehouse_voice.sql) defines `gold.mv_bakehouse_voice` over the monthly fact ([`evidence/p3_metric_view.png`](evidence/p3_metric_view.png)). It can be sliced by `reporting_month`, `country`, `franchise_name` and `store_size`. Every ratio is a sum divided by a sum or by a distinct count, so it stays correct at any level.
+[`src/metric_views/mv_bakehouse_voice.ipynb`](src/metric_views/mv_bakehouse_voice.ipynb) defines `gold.mv_bakehouse_voice` over the monthly fact ([`evidence/p3_metric_view.png`](evidence/p3_metric_view.png)). It can be sliced by `reporting_month`, `country`, `franchise_name` and `store_size`. Every ratio is a sum divided by a sum or by a distinct count, so it stays correct at any level.
 
 | Measure | Formula | Result |
 |---|---|---|
@@ -248,7 +248,7 @@ The diagram shows the main columns only.
 
 ### KPI reconciliation
 
-The first query in [`src/metric_views/kpi_checks.sql`](src/metric_views/kpi_checks.sql) compares the metric view with `gold.fct_reviews` ([`evidence/p3_kpi_reconciliation.png`](evidence/p3_kpi_reconciliation.png)).
+The first query in [`src/metric_views/kpi_checks.ipynb`](src/metric_views/kpi_checks.ipynb) compares the metric view with `gold.fct_reviews` ([`evidence/p3_kpi_reconciliation.png`](evidence/p3_kpi_reconciliation.png)).
 
 | Month | Reviews (view / fact) | Sentiment (view / fact) | Result |
 |---|---|---|---|

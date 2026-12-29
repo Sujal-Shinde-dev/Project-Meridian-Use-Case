@@ -58,6 +58,8 @@ resources:
             - task_key: run_pipeline
           notebook_task:
             notebook_path: ../vdp_monthly_franchise_reviews.designer.ipynb
+            base_parameters:
+              min_reporting_month: "2024-01"
 
         - task_key: tags_and_grants
           depends_on:

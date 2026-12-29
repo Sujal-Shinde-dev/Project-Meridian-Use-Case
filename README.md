@@ -159,7 +159,7 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 - **Months without reviews:** every franchise is paired with every month, so a missing month counts as 0 and `mom_change` always compares neighbouring months.
 - **Result:** 144 rows (48 franchises × 3 months) covering all 204 reviews. `mom_change` is `NULL` only for March, which has no earlier month. All rows were checked against `silver.reviews`.
 - **Evidence:** [`evidence/p2_vdp_canvas.png`](evidence/p2_vdp_canvas.png), [`evidence/p2_vdp_output_table.png`](evidence/p2_vdp_output_table.png).
-- **Job:** the visual data prep will run as a task of `meridian_t11_job` in Phase 5.
+- **Job:** the visual data prep runs as a task of `meridian_t11_job` (see Phase 5).
 
 ### Official documentation used
 
@@ -328,3 +328,67 @@ After leaving `t11_admins`, the metric view, the monthly fact and `dim_franchise
 - [Create and manage governed tags](https://docs.databricks.com/aws/en/admin/governed-tags/manage-governed-tags)
 - [Row filters and column masks](https://docs.databricks.com/aws/en/data-governance/unity-catalog/filters-and-masks/)
 - [Unity Catalog with pipelines](https://docs.databricks.com/aws/en/ldp/unity-catalog)
+
+## Phase 5 Bundle and Job
+
+One bundle deploys the project and one job runs it.
+
+| File | Contents |
+|---|---|
+| [`databricks.yml`](databricks.yml) | Variables (`trainee`, `catalog`, `warehouse_id`) and the `dev` and `prod` targets |
+| [`resources/schemas.yml`](resources/schemas.yml) | 6 schemas and the `raw_files` volume |
+| [`resources/pipeline.yml`](resources/pipeline.yml) | `meridian_t11_pipeline` |
+| [`resources/job.yml`](resources/job.yml) | `meridian_t11_job` |
+
+### Deploy and run
+
+```
+databricks bundle validate -t dev
+databricks bundle deploy -t dev
+databricks bundle run meridian_job -t dev
+```
+
+Three things are done once, before the first run:
+
+- Create the catalog and the groups `t11_admins` and `t11_pii_readers`.
+- Run `src/governance/1_create_governed_tags`. Governed tags belong to the account, and `CREATE GOVERNED TAG` has no `IF NOT EXISTS`, so it is not part of the job.
+- If the schemas, volume and pipeline already exist, link them with `databricks bundle deployment bind`.
+
+### Job
+
+`governance_setup` → `land_files` → `land_supplier_changes` → `run_pipeline` → `metric_view` and `visual_data_prep` → `tags_and_grants` → `quality_gate`
+
+- **Concurrency:** at most 2 tasks run at the same time, below the limit of 5.
+- **Parameters:** `batch_num` is `auto` (the next missing batch) or `1` to `3`. `min_rows` is the fewest rows the quality gate accepts in a Gold table.
+- **Schedule:** every day at 06:00 India time. It is paused in `dev` and active in `prod`.
+- **Failure notification:** an email to the user who deployed the bundle.
+- **Safe to rerun:** batches that are already landed are skipped, so a rerun adds no rows.
+
+### Quality gate
+
+[`src/notebooks/quality_gate.ipynb`](src/notebooks/quality_gate.ipynb) runs 12 checks on the Gold tables: enough rows, no duplicate keys, and no fact rows without a matching dimension row. It saves every result in `ops.quality_results` first, then fails the job if any check failed.
+
+### Design decisions
+
+- **Existing objects are bound, not recreated:** this keeps the landed files, the Bronze history and the sentiment scores. `prevent_destroy` stops the bundle from deleting them.
+- **Both targets manage the same objects:** Free Edition allows one active pipeline, so a second copy is not possible. `dev` does not use `mode: development`, because that mode would rename the schemas and the pipeline. It sets the paused schedule with a preset instead.
+
+### Results
+
+| Step | Result | Evidence |
+|---|---|---|
+| Validate and deploy | Validation OK, 0 objects deleted | [output](evidence/p5_validate_deploy.png) |
+| Job graph | 8 tasks | [graph](evidence/p5_job_dag.png) |
+| Successful run | 8 tasks passed, 12 checks passed, no rows added | [run](evidence/p5_run_success.png) |
+| Failed run (`min_rows` = 1000) | Only `quality_gate` failed | [run](evidence/p5_run_failed.png) |
+| Repaired run (`min_rows` = 1) | Only `quality_gate` ran again, and it passed | [run](evidence/p5_run_repaired.png) |
+
+The very first job run failed because `visual_data_prep` did not receive `min_reporting_month`. A job does not use the default saved in the notebook, so the value is now set in `job.yml`.
+
+### Phase 5 documentation used
+
+- [Bundle configuration](https://docs.databricks.com/aws/en/dev-tools/bundles/settings)
+- [Bundle deployment modes](https://docs.databricks.com/aws/en/dev-tools/bundles/deployment-modes)
+- [Bundle commands, including bind](https://docs.databricks.com/aws/en/dev-tools/cli/bundle-commands)
+- [Visual data prep in production](https://docs.databricks.com/aws/en/designer/production)
+- [Repair job failures](https://docs.databricks.com/aws/en/jobs/repair-job-failures)

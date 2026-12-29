@@ -1,0 +1,720 @@
+{
+  "datasets": [
+    {
+      "asset_name": "meridian_t11.gold.mv_bakehouse_voice",
+      "displayName": "KPIs (metric view)",
+      "name": "mv_kpis"
+    },
+    {
+      "displayName": "Review details",
+      "name": "reviews",
+      "parameters": [
+        {
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "All"
+                }
+              ]
+            }
+          },
+          "displayName": "sentiment",
+          "keyword": "sentiment"
+        }
+      ],
+      "queryLines": [
+        "SELECT r.reporting_date, r.country, f.franchise_name, r.sentiment_label, r.review_text\n",
+        "FROM meridian_t11.gold.fct_reviews AS r\n",
+        "JOIN meridian_t11.gold.dim_franchises AS f USING (franchise_id)\n",
+        "WHERE :sentiment = 'All' OR r.sentiment_label = :sentiment\n",
+        "ORDER BY r.reporting_date DESC"
+      ]
+    },
+    {
+      "displayName": "Sentiment choices",
+      "name": "sentiment_list",
+      "queryLines": [
+        "SELECT 'All' AS sentiment_label\n",
+        "UNION\n",
+        "SELECT sentiment_label FROM meridian_t11.gold.fct_reviews"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "displayName": "Overview",
+      "layout": [
+        {
+          "position": {
+            "height": 4,
+            "width": 12,
+            "x": 0,
+            "y": 0
+          },
+          "widget": {
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Meridian Bakehouse Voice\n",
+                "Customer reviews, reputation and revenue of the bakehouse franchises.\n",
+                "\n",
+                "- **Reviews per franchise:** reviews divided by number of franchises\n",
+                "- **Sentiment score:** average from -1 (negative) to 1 (positive), scored by AI\n",
+                "- **Approved-supplier share:** share of reviews made while the supplier was approved, counting only known suppliers\n",
+                "- **Revenue per review:** total revenue divided by number of reviews\n",
+                "\n",
+                "The months are simulated from the landing batches, so monthly changes are not real trends."
+              ]
+            },
+            "name": "kpi_definitions"
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 6,
+            "x": 0,
+            "y": 4
+          },
+          "widget": {
+            "name": "filter_country",
+            "queries": [
+              {
+                "name": "kpi_country",
+                "query": {
+                  "datasetName": "mv_kpis",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`country`",
+                      "name": "country"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "reviews_country",
+                "query": {
+                  "datasetName": "reviews",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`country`",
+                      "name": "country"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "displayName": "Country",
+                    "fieldName": "country",
+                    "queryName": "kpi_country"
+                  },
+                  {
+                    "displayName": "Country",
+                    "fieldName": "country",
+                    "queryName": "reviews_country"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Country (filter, whole page)"
+              },
+              "version": 2,
+              "widgetType": "filter-multi-select"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 2,
+            "width": 6,
+            "x": 6,
+            "y": 4
+          },
+          "widget": {
+            "name": "parameter_sentiment",
+            "queries": [
+              {
+                "name": "sentiment_values",
+                "query": {
+                  "datasetName": "sentiment_list",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`sentiment_label`",
+                      "name": "sentiment_label"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "sentiment_parameter",
+                "query": {
+                  "datasetName": "reviews",
+                  "disaggregated": false,
+                  "parameters": [
+                    {
+                      "keyword": "sentiment",
+                      "name": "sentiment"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "displayName": "Sentiment",
+                    "fieldName": "sentiment_label",
+                    "queryName": "sentiment_values"
+                  },
+                  {
+                    "parameterName": "sentiment",
+                    "queryName": "sentiment_parameter"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sentiment (parameter, review table only)"
+              },
+              "version": 2,
+              "widgetType": "filter-single-select"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 3,
+            "width": 3,
+            "x": 0,
+            "y": 6
+          },
+          "widget": {
+            "name": "kpi_reviews_per_franchise",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "mv_kpis",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "MEASURE(`reviews_per_franchise`)",
+                      "name": "measure(reviews_per_franchise)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Reviews per franchise",
+                  "fieldName": "measure(reviews_per_franchise)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 2,
+                      "type": "exact"
+                    },
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reviews per franchise"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 3,
+            "width": 3,
+            "x": 3,
+            "y": 6
+          },
+          "widget": {
+            "name": "kpi_sentiment_score",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "mv_kpis",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "MEASURE(`sentiment_score`)",
+                      "name": "measure(sentiment_score)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Sentiment score",
+                  "fieldName": "measure(sentiment_score)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 2,
+                      "type": "exact"
+                    },
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sentiment score"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 3,
+            "width": 3,
+            "x": 6,
+            "y": 6
+          },
+          "widget": {
+            "name": "kpi_approved_supplier_share",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "mv_kpis",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "MEASURE(`approved_supplier_share`)",
+                      "name": "measure(approved_supplier_share)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Approved-supplier share",
+                  "fieldName": "measure(approved_supplier_share)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 1,
+                      "type": "exact"
+                    },
+                    "type": "number-percent"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Approved-supplier share"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 3,
+            "width": 3,
+            "x": 9,
+            "y": 6
+          },
+          "widget": {
+            "name": "kpi_revenue_per_review",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "mv_kpis",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "MEASURE(`revenue_per_review`)",
+                      "name": "measure(revenue_per_review)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "displayName": "Revenue per review",
+                  "fieldName": "measure(revenue_per_review)",
+                  "format": {
+                    "decimalPlaces": {
+                      "places": 2,
+                      "type": "exact"
+                    },
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Revenue per review"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 6,
+            "x": 0,
+            "y": 9
+          },
+          "widget": {
+            "name": "trend_reviews",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "mv_kpis",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "DATE_TRUNC(\"MONTH\", `reporting_month`)",
+                      "name": "monthly(reporting_month)"
+                    },
+                    {
+                      "expression": "MEASURE(`total_reviews`)",
+                      "name": "measure(total_reviews)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "Month",
+                  "fieldName": "monthly(reporting_month)",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "Reviews",
+                  "fieldName": "measure(total_reviews)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "description": "Each batch lands 68 reviews, so the total is the same every month",
+                "showDescription": true,
+                "showTitle": true,
+                "title": "Reviews by month"
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 6,
+            "x": 6,
+            "y": 9
+          },
+          "widget": {
+            "name": "trend_sentiment",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "mv_kpis",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "DATE_TRUNC(\"MONTH\", `reporting_month`)",
+                      "name": "monthly(reporting_month)"
+                    },
+                    {
+                      "expression": "MEASURE(`sentiment_score`)",
+                      "name": "measure(sentiment_score)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "Month",
+                  "fieldName": "monthly(reporting_month)",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "displayName": "Sentiment score",
+                  "fieldName": "measure(sentiment_score)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "description": "-1 is negative, 1 is positive",
+                "showDescription": true,
+                "showTitle": true,
+                "title": "Sentiment score by month"
+              },
+              "version": 3,
+              "widgetType": "line"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 12,
+            "x": 0,
+            "y": 15
+          },
+          "widget": {
+            "name": "reviews_by_country",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "mv_kpis",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "`country`",
+                      "name": "country"
+                    },
+                    {
+                      "expression": "MEASURE(`total_reviews`)",
+                      "name": "measure(total_reviews)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "label": {
+                  "show": true
+                },
+                "x": {
+                  "displayName": "Reviews",
+                  "fieldName": "measure(total_reviews)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "displayName": "Country",
+                  "fieldName": "country",
+                  "scale": {
+                    "sort": {
+                      "by": "x-reversed"
+                    },
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reviews by country"
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 8,
+            "width": 12,
+            "x": 0,
+            "y": 21
+          },
+          "widget": {
+            "name": "review_details",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "reviews",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "expression": "`reporting_date`",
+                      "name": "reporting_date"
+                    },
+                    {
+                      "expression": "`country`",
+                      "name": "country"
+                    },
+                    {
+                      "expression": "`franchise_name`",
+                      "name": "franchise_name"
+                    },
+                    {
+                      "expression": "`sentiment_label`",
+                      "name": "sentiment_label"
+                    },
+                    {
+                      "expression": "`review_text`",
+                      "name": "review_text"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "displayName": "Date",
+                    "fieldName": "reporting_date"
+                  },
+                  {
+                    "displayName": "Country",
+                    "fieldName": "country"
+                  },
+                  {
+                    "displayName": "Franchise",
+                    "fieldName": "franchise_name"
+                  },
+                  {
+                    "displayName": "Sentiment",
+                    "fieldName": "sentiment_label"
+                  },
+                  {
+                    "displayName": "Review",
+                    "fieldName": "review_text"
+                  }
+                ]
+              },
+              "frame": {
+                "description": "Review text is hidden unless you are in t11_pii_readers",
+                "showDescription": true,
+                "showTitle": true,
+                "title": "Review details"
+              },
+              "version": 2,
+              "widgetType": "table"
+            }
+          }
+        },
+        {
+          "position": {
+            "height": 6,
+            "width": 12,
+            "x": 0,
+            "y": 29
+          },
+          "widget": {
+            "name": "revenue_per_review_by_store_size",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "mv_kpis",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "expression": "MEASURE(`revenue_per_review`)",
+                      "name": "measure(revenue_per_review)"
+                    },
+                    {
+                      "expression": "`store_size`",
+                      "name": "store_size"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "data": {
+                "queryName": "main_query"
+              },
+              "encodings": {
+                "label": {
+                  "show": true,
+                  "text": {
+                    "fieldName": "measure(revenue_per_review)",
+                    "format": {
+                      "abbreviation": "none",
+                      "decimalPlaces": {
+                        "places": 2,
+                        "type": "exact"
+                      },
+                      "type": "number-plain"
+                    }
+                  }
+                },
+                "x": {
+                  "displayName": "Store size",
+                  "fieldName": "store_size",
+                  "scale": {
+                    "sort": {
+                      "by": "y-reversed"
+                    },
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "displayName": "Revenue per review",
+                  "fieldName": "measure(revenue_per_review)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "fields": [],
+                  "value": "Revenue per review by store size"
+                }
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          }
+        }
+      ],
+      "layoutVersion": "GRID_V1",
+      "name": "overview",
+      "pageType": "PAGE_TYPE_CANVAS"
+    }
+  ]
+}

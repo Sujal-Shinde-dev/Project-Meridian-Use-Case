@@ -1,0 +1,9 @@
+# embed_credentials: false means every viewer runs the dashboard with their own
+# access, so row filters and masks apply to each person.
+resources:
+  dashboards:
+    bakehouse_voice:
+      display_name: Meridian Bakehouse Voice
+      file_path: ../src/dashboards/bakehouse_voice.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      embed_credentials: false

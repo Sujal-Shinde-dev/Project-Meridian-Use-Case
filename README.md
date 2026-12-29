@@ -339,6 +339,7 @@ One bundle deploys the project and one job runs it.
 | [`resources/schemas.yml`](resources/schemas.yml) | 6 schemas and the `raw_files` volume |
 | [`resources/pipeline.yml`](resources/pipeline.yml) | `meridian_t11_pipeline` |
 | [`resources/job.yml`](resources/job.yml) | `meridian_t11_job` |
+| [`resources/dashboards.yml`](resources/dashboards.yml) | The dashboard (Phase 6) |
 
 ### Deploy and run
 
@@ -392,3 +393,65 @@ The very first job run failed because `visual_data_prep` did not receive `min_re
 - [Bundle commands, including bind](https://docs.databricks.com/aws/en/dev-tools/cli/bundle-commands)
 - [Visual data prep in production](https://docs.databricks.com/aws/en/designer/production)
 - [Repair job failures](https://docs.databricks.com/aws/en/jobs/repair-job-failures)
+
+## Phase 6 Saved Queries and Dashboard
+
+### Saved queries
+
+The three queries are saved in the workspace. The same SQL is kept in [`src/queries/saved_queries.ipynb`](src/queries/saved_queries.ipynb).
+
+| Query | Question | Parameters | Evidence |
+|---|---|---|---|
+| `q_kpis_by_country` | What are the KPIs per country? (uses the metric view) | `from_month` (Date), `min_reviews` (Number) | [result](evidence/p6_query_kpis_by_country.png) |
+| `q_reviews_by_sentiment` | Which reviews have a given sentiment? | `sentiment` (Text), `from_date` (Date) | [parameters](evidence/p6_query_reviews_by_sentiment_parameters.png) |
+| `q_top_franchises_by_revenue` | Which franchises earn the most in a country? | `country` (Text), `top_n` (Number) | [parameters](evidence/p6_query_top_franchises_parameters.png) |
+
+### Dashboard
+
+The dashboard "Meridian Bakehouse Voice" is deployed by the bundle from [`resources/dashboards.yml`](resources/dashboards.yml) and [`src/dashboards/bakehouse_voice.lvdash.json`](src/dashboards/bakehouse_voice.lvdash.json).
+
+- **KPIs:** four counters, with their definitions written at the top of the page. The values come from the metric view.
+- **Charts:** reviews by month, sentiment score by month, reviews by country, and revenue per review by store size.
+- **Table:** review details. The review text stays masked unless the viewer is in `t11_pii_readers`.
+- **Filter and parameter:** the country filter applies to the whole page. The sentiment parameter applies to the review table only.
+- **Schedule:** every day at 06:30 India time, 30 minutes after the job starts.
+
+The months are simulated from the landing batches, so the monthly charts do not show real trends. The dashboard says this too.
+
+### Publishing choice
+
+The dashboard is published with **individual data permissions** (`embed_credentials: false`). Each viewer runs it with their own access, so the row filter and masks apply to that person. With shared permissions, every viewer would see the data that the publisher can see.
+
+### AI-drafted chart
+
+The dashboard's AI assistant drafted "Revenue per review by store size". I reviewed the draft against the metric view and corrected it with a second prompt.
+
+| Checked | First draft | After correction |
+|---|---|---|
+| Measure | `revenue_per_review` from the metric view, correct | No change |
+| Color | A different color per bar and a legend, which repeated the axis | One color, no legend |
+| Order | Alphabetical (L, M, S, XL, XXL) | Highest to lowest |
+| Axis title | Column name `revenue_per_review` | "Revenue per review" |
+| Values | Not shown | Shown on each bar |
+
+The final values match the metric view: XL 475.79, S 359.79, XXL 270.31, M 260.07, L 254.15.
+
+### Results
+
+| Check | Result | Evidence |
+|---|---|---|
+| Published dashboard | All charts load | [dashboard](evidence/p6_dashboard_published.png) |
+| AI-drafted chart | Reviewed and corrected | [draft](evidence/p6_ai_chart_draft.png), [final](evidence/p6_ai_chart.png) |
+| Schedule | Daily at 06:30 | [schedule](evidence/p6_dashboard_schedule.png) |
+| Restricted access | Outside `t11_admins`, the published dashboard shows only Japan (81) and Australia (36) instead of 9 countries | [restricted view](evidence/p6_dashboard_restricted.png) |
+
+The restricted view was tested with the same user, by leaving `t11_admins` for the test.
+
+### Phase 6 documentation used
+
+- [Dashboards](https://docs.databricks.com/aws/en/dashboards/)
+- [Share a dashboard and data permissions](https://docs.databricks.com/aws/en/dashboards/share/share)
+- [Dashboard schedules and subscriptions](https://docs.databricks.com/aws/en/dashboards/share/schedule-subscribe)
+- [Dashboard parameters](https://docs.databricks.com/aws/en/dashboards/manage/filters/parameters)
+- [Query parameters](https://docs.databricks.com/aws/en/sql/user/queries/query-parameters)
+- [Bundle resources](https://docs.databricks.com/aws/en/dev-tools/bundles/resources)

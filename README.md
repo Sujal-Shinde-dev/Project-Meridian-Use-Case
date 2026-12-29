@@ -1,1 +1,101 @@
 # Project-Meridian-Use-Case
+
+**Package 11:** Meridian Bakehouse Voice (`samples.bakehouse` | Advanced theme: Unstructured text)
+**Catalog:** `meridian_t11` | **CLI Profile:** `dbc-20f83faf-a468` | **Warehouse:** `Serverless Starter Warehouse` (`4631b344d98c05a7`, `dbsql_version: 2026.49`)
+
+## Phase 0 Workspace & Deviations
+
+- **Initial Setup Completed:** Created catalog `meridian_t11` with schemas `landing`, `bronze`, `silver`, `gold`, `gov`, and `ops`, plus Managed Volume `meridian_t11.landing.raw_files`. Created groups `t11_admins` and `t11_pii_readers`; assigned `sujalshinde1404@gmail.com` to `t11_admins` only. Evidence screenshot: [`evidence/p0_catalog_schemas_volume.png`](evidence/p0_catalog_schemas_volume.png).
+- **Previews Page on Free Edition:** The self-service Previews toggle page referenced in Phase 0 Step 2 is not exposed in the Databricks Free Edition workspace UI or user dropdown menu, as preview enablement is managed centrally by Databricks on Free Edition. Verified via the Databricks CLI/API and SQL Warehouse that all three mandatory features are active by default:
+  - **Visual Data Prep (Lakeflow Designer):** Enabled via workspace flags `lf_pipelines_auth` (*Lakeflow Pipelines Editor*), `expanded_consumer_entitlement_policy_for_workspace` (grants creating/editing Visual Data Prep assets), `lakeflow_new_jobs_ui`, and `dabs_visual_edit` (all `true`).
+  - **Governed Tags:** Confirmed live via `databricks tag-policies list-tag-policies` (**124** active governed tag policies returned), with `tag_propagation_workspace`, `metadata_automations`, `dc_custom_tags`, and `abac_on_views` all `true`.
+  - **Metric Views:** Confirmed live end-to-end by creating a temporary YAML metric view (`version: 1.1`, `WITH METRICS LANGUAGE YAML`) over `samples.nyctaxi.trips`, querying it with `MEASURE()`, and dropping it immediately afterward; `enable_dlmv_aibi` and `publish_metric_view_to_powerbi` are also `true`.
+- **AI Sentiment Function Check (Package 11):** Verified live in both SQL Editor and CLI that `ai_analyze_sentiment()` is available and works on Free Edition (e.g. `ai_analyze_sentiment('The sourdough croissant was fresh and delicious!')` returned `positive`).
+- **Workspace Git Folder (Pending Manual Step):** Local Git repo is pushed to `https://github.com/Sujal-Shinde-dev/Project-Meridian-Use-Case.git` (`main`) and Databricks CLI (`v1.30.0`) is authenticated, but connecting the Git folder inside the Databricks workspace UI (`git-credentials` / Repos) still needs to be completed.
+
+## Phase 0 Data Profile (`samples.bakehouse`)
+
+### Verified Schemas (`DESCRIBE TABLE`)
+
+| Source Table | Columns & Types |
+|---|---|
+| `samples.bakehouse.media_customer_reviews` | `review` (`string`), `franchiseID` (`bigint`), `review_date` (`timestamp`), `new_id` (`int`) |
+| `samples.bakehouse.sales_franchises` | `franchiseID` (`bigint`), `name` (`string`), `city` (`string`), `district` (`string`), `zipcode` (`string`), `country` (`string`), `size` (`string`), `longitude` (`double`), `latitude` (`double`), `supplierID` (`bigint`) |
+| `samples.bakehouse.sales_suppliers` | `supplierID` (`bigint`), `name` (`string`), `ingredient` (`string`), `continent` (`string`), `city` (`string`), `district` (`string`), `size` (`string`), `longitude` (`double`), `latitude` (`double`), `approved` (`string`) |
+| `samples.bakehouse.sales_transactions` | `transactionID` (`bigint`), `customerID` (`bigint`), `franchiseID` (`bigint`), `dateTime` (`timestamp`), `product` (`string`), `quantity` (`bigint`), `unitPrice` (`bigint`), `totalPrice` (`bigint`), `paymentMethod` (`string`), `cardNumber` (`bigint`) |
+
+### Profiling Summary
+
+| Table | Rows | Distinct PK (Range) | Date Range | Key Data-Quality & Distribution Findings |
+|---|---|---|---|---|
+| `media_customer_reviews` | **204** | `new_id`: 204 (`1`–`204`) | `2024-05-20` to `2024-05-31` | 0 null PK/FK/date, 0 empty/null `review`, **12 duplicate `review` text strings**, 48 distinct `franchiseID`, length min/avg/max = `310` / `657.5` / `1455` chars. |
+| `sales_franchises` | **48** | `franchiseID`: 48 (`3000000`–`3000047`) | N/A | 0 nulls across all checked columns. 9 countries: Japan (20), US (16), Australia (6), Canada (1), France (1), Germany (1), Italy (1), Netherlands (1), Sweden (1). Sizes: `S`, `M`, `L`, `XL`, `XXL`. **48 distinct `supplierID` (`4000000`–`4000047`).** |
+| `sales_suppliers` | **27** | `supplierID`: 27 (`4000000`–`4000026`) | N/A | 0 nulls across all checked columns. `approved` is **`"Y"` for all 27 rows** (no `"N"` in source). 6 continents: Asia (11), Europe (5), South America (4), Africa (3), North America (3), Central America (1). |
+| `sales_transactions` | **3,333** | `transactionID`: 3,333 (`1000000`–`1003332`) | `2024-05-01` to `2024-05-17` | 0 nulls across all columns, 0 negative `totalPrice`. Gross revenue: `66,471`. 300 customers, 48 franchises, 6 products, 3 payment methods (`amex`, `mastercard`, `visa`). Aggregates to **48 franchise-month rows** (May 2024 only). |
+
+### Referential Integrity & Profiling Callouts
+
+- **Orphan Franchise → Supplier Foreign Keys:** **21 of 48 franchises (43.75%)** carry `supplierID` values `4000027`–`4000047` with **no matching row** in `samples.bakehouse.sales_suppliers` (`4000000`–`4000026`). Gold joins to `dim_suppliers` must use `LEFT JOIN` (never `INNER JOIN`) so those franchises and their revenue/reviews are not silently dropped.
+- **Reviews & Transactions → Franchise FKs:** 0 orphan `franchiseID` rows in either `media_customer_reviews` or `sales_transactions`.
+- **Single-Month Source Window (Non-Overlapping Dates):** All transactions occur in `2024-05-01`–`2024-05-17`, and all reviews occur in `2024-05-20`–`2024-05-31`. This limits raw month-on-month comparisons unless the landing simulator shifts or spans multiple synthetic months, and must be called out as a caveat in sentiment-vs-revenue correlation analysis.
+- **No Pre-Existing `approved = 'N'` Suppliers:** Because all 27 source suppliers start as `approved = 'Y'`, the Phase 2 SCD Type 2 drill must flip `approved` across at least **two** change batches to produce `> 2` historical versions.
+- **Extra PII in Raw Transactions:** `sales_transactions` includes `cardNumber` and `customerID`; neither should flow into the aggregated franchise-month revenue feed in Bronze/Silver/Gold.
+
+## Phase 0 Design Note (Package 11: Meridian Bakehouse Voice)
+
+- **Bronze / Silver Entities & Role:**
+  - `media_customer_reviews` — **Fact** (raw grain: 1 row per `new_id` review).
+  - `sales_transactions` (aggregated per `franchiseID` + month) — **Second fact source** (grain: 1 row per `franchiseID` × `year_month`).
+  - `sales_franchises` — **Dimension** (grain: 1 row per `franchiseID`).
+  - `sales_suppliers` — **Dimension, SCD Type 2** (grain: 1 row per `supplierID` × effective version window, tracking changes to `approved` across ≥2 change batches).
+- **Gold Star Schema (Planned):**
+  - `gold.fct_reviews` — grain: 1 row per customer review (`new_id`), enriched with text quality/length/keyword features, `ai_analyze_sentiment()` score, `country` (row-filter dimension), and **point-in-time** join to the `dim_suppliers` version valid at `review_date`.
+  - `gold.fct_franchise_monthly_revenue` — grain: 1 row per `franchiseID` × `revenue_month`, carrying `country` (row-filter dimension) and point-in-time join to `dim_suppliers` valid for that period.
+  - `gold.dim_franchises` — grain: 1 row per `franchiseID` (`country` as row-filter dimension; `latitude`/`longitude` masked).
+  - `gold.dim_suppliers` — SCD Type 2 conformed dimension (`__START_AT`, `__END_AT`, `is_current`).
+  - `gold.vdp_monthly_franchise_reviews` — Visual data prep output answering: *Monthly review count per franchise with month-on-month change*.
+- **Row-Filter Dimension:** `country` (Franchise country) on Gold facts and `dim_franchises`, backed by an entitlement mapping table in `meridian_t11.gov`.
+- **Sensitive Columns to Mask:**
+  - `review` (free text — full/partial redaction for non-`t11_pii_readers` / non-CX readers, **and must remain masked in Genie Agent answers**).
+  - `latitude` and `longitude` (franchise location coordinates — rounded or redacted for unauthorized readers).
+  - *(Note: `cardNumber` and `customerID` exist in source `sales_transactions` only and are excluded by the monthly franchise aggregation before landing.)*
+- **Metric View KPIs (`gold.mv_bakehouse_voice`):**
+  1. Reviews per franchise
+  2. Review trend (over time)
+  3. Sentiment score (derived from `ai_analyze_sentiment()`, with documented fallback/caveats)
+  4. Approved-supplier share (ratio of sums, using `LEFT JOIN` handling for the 21 unmatched supplier IDs)
+  5. Revenue per review (ratio of sums across franchise-month revenue and reviews)
+- **Advanced Challenges Plan:**
+  1. **Text processing in Silver:** Cleanse whitespace/formatting, flag empty and duplicate reviews (`12` duplicate strings exist already in raw data), derive character/word length and keyword features.
+  2. **Sentiment scoring:** Use Databricks built-in `ai_analyze_sentiment()` (confirmed active on Free Edition); monitor daily quota on small batches and document keyword fallback if quota becomes constrained.
+  3. **Sentiment vs. revenue correlation:** Correlate aggregated sentiment against monthly franchise revenue and explicitly state caveats: small sample (`204` reviews, `48` franchises), single-month window (May 2024), non-overlapping timestamps (`sales_transactions` May 1–17 vs. `media_customer_reviews` May 20–31), and correlation ≠ causation.
+
+## Phase 0 System Tables Readability Check
+
+All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on `Serverless Starter Warehouse` (`4631b344d98c05a7`). **Every table is readable (no `PERMISSION_DENIED` errors)**; tables with `0` rows simply have no jobs/pipelines/predictive-optimization runs yet:
+
+| System Table | Readable? | Row Count (Phase 0) | Phase 7 Purpose |
+|---|---|---|---|
+| `system.billing.usage` | Yes | 119 | Compute consumption / DBU usage |
+| `system.billing.list_prices` | Yes | 933 | Estimated cost lookup |
+| `system.query.history` | Yes | 118 | Slow / failed SQL queries |
+| `system.access.audit` | Yes | 6,939 | Access & governance audit trail |
+| `system.access.table_lineage` | Yes | 38 | Table-level lineage |
+| `system.access.column_lineage` | Yes | 118 | Column-level lineage |
+| `system.compute.warehouses` | Yes | 1 | Warehouse inventory/config |
+| `system.tags.governed_tags` | Yes | 117 | Governed tag metadata |
+| `system.lakeflow.jobs` | Yes | 0 | Job inventory *(populated in Phase 5+)* |
+| `system.lakeflow.job_run_timeline` | Yes | 0 | Last run status & duration |
+| `system.lakeflow.job_task_run_timeline` | Yes | 0 | Slowest task breakdown |
+| `system.lakeflow.pipelines` | Yes | 0 | Pipeline inventory *(populated in Phase 1+)* |
+| `system.lakeflow.pipeline_update_timeline` | Yes | 0 | Pipeline update durations |
+| `system.lakeflow.pipeline_events` | Yes | 0 | Pipeline events / expectation logs |
+| `system.lakeflow_pipeline_events_preview.pipeline_events` | Yes | 0 | Preview pipeline events table |
+| `system.storage.predictive_optimization_operations_history` | Yes | 0 | Storage optimization history |
+
+## Phase 0 Sources & References
+
+- Project Meridian Trainee Brief (v1.0, October 2026) & Package 11 Assignment Sheet (`samples.bakehouse`).
+- Verified workspace metadata and profiling queries executed on `2026-12-29` against `https://dbc-20f83faf-a468.cloud.databricks.com`.
+
+

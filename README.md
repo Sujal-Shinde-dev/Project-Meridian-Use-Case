@@ -11,7 +11,7 @@
   - **Governed Tags:** Confirmed live via `databricks tag-policies list-tag-policies` (**124** active governed tag policies returned), with `tag_propagation_workspace`, `metadata_automations`, `dc_custom_tags`, and `abac_on_views` all `true`.
   - **Metric Views:** Confirmed live end-to-end by creating a temporary YAML metric view (`version: 1.1`, `WITH METRICS LANGUAGE YAML`) over `samples.nyctaxi.trips`, querying it with `MEASURE()`, and dropping it immediately afterward; `enable_dlmv_aibi` and `publish_metric_view_to_powerbi` are also `true`.
 - **AI Sentiment Function Check (Package 11):** Verified live in both SQL Editor and CLI that `ai_analyze_sentiment()` is available and works on Free Edition (e.g. `ai_analyze_sentiment('The sourdough croissant was fresh and delicious!')` returned `positive`).
-- **Workspace Git Folder (Pending Manual Step):** Local Git repo is pushed to `https://github.com/Sujal-Shinde-dev/Project-Meridian-Use-Case.git` (`main`) and Databricks CLI (`v1.30.0`) is authenticated, but connecting the Git folder inside the Databricks workspace UI (`git-credentials` / Repos) still needs to be completed.
+- **Workspace Git Folder:** The repo is connected as a Databricks Git folder. Work happens on the `dev` branch; `main` receives the finished project at the end.
 
 ## Phase 0 Data Profile (`samples.bakehouse`)
 
@@ -50,7 +50,7 @@
   - `sales_suppliers` — **Dimension, SCD Type 2** (grain: 1 row per `supplierID` × effective version window, tracking changes to `approved` across ≥2 change batches).
 - **Gold Star Schema (Planned):**
   - `gold.fct_reviews` — grain: 1 row per customer review (`new_id`), enriched with text quality/length/keyword features, `ai_analyze_sentiment()` score, `country` (row-filter dimension), and **point-in-time** join to the `dim_suppliers` version valid at `review_date`.
-  - `gold.fct_franchise_monthly_revenue` — grain: 1 row per `franchiseID` × `revenue_month`, carrying `country` (row-filter dimension) and point-in-time join to `dim_suppliers` valid for that period.
+  - `gold.fct_franchise_monthly_revenue` — grain: 1 row per `franchiseID` × `reporting_month`, carrying `country` (row-filter dimension) and point-in-time join to `dim_suppliers` valid for that period.
   - `gold.dim_franchises` — grain: 1 row per `franchiseID` (`country` as row-filter dimension; `latitude`/`longitude` masked).
   - `gold.dim_suppliers` — SCD Type 2 conformed dimension (`__START_AT`, `__END_AT`, `is_current`).
   - `gold.vdp_monthly_franchise_reviews` — Visual data prep output answering: *Monthly review count per franchise with month-on-month change*.
@@ -101,20 +101,21 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 ## Phase 1 Landing and Bronze
 
 - **Landing Simulator:** [`src/notebooks/landing_simulator.ipynb`](src/notebooks/landing_simulator.ipynb) (parameterized with `catalog`, `batch_num`, `rows_per_batch`). `batch_num` defaults to `auto`, which lands the next missing batch; a job can also pass `1`-`3`. Entities already landed for a batch are skipped, so a rerun cannot create duplicate files. Lands dimensions once in `batch_001` and splits facts into 3 disjoint batches with 3 injected bad rows per fact batch (null key, invalid value, duplicate). Excludes `cardNumber` and `customerID` PII by aggregating `sales_transactions` pre-landing.
-- **Lakeflow Spark Declarative Pipeline:** `meridian_t11_pipeline` (`6382683d-6ced-44bf-9cac-2893fcad427c`, serverless, triggered, event log at `meridian_t11.ops.pipeline_event_log`). Source SQL definitions in `src/pipeline/`: `bronze_reviews.sql`, `bronze_franchise_monthly_revenue.sql`, `bronze_franchises.sql`, `bronze_suppliers.sql`. Every Bronze table preserves raw business columns and appends `_source_file`, `_ingested_at`, and `_batch_num`.
+- **Lakeflow Spark Declarative Pipeline:** `meridian_t11_pipeline` (`6382683d-6ced-44bf-9cac-2893fcad427c`, serverless, triggered, event log at `meridian_t11.ops.pipeline_event_log`). Source SQL definitions in `src/pipeline/`: `bronze/reviews.sql`, `bronze/franchise_monthly_revenue.sql`, `bronze/franchises.sql`, `bronze/suppliers.sql`. Every Bronze table preserves raw business columns and appends `_source_file`, `_ingested_at`, and `_batch_num`.
 - **Verified Volume Batches & Bronze Row Counts:**
 
 | Bronze Table | Volume Batches | Rows per `_batch_num` | Total |
 |---|---|---|---|
 | `meridian_t11.bronze.reviews` | `batch_001`, `batch_002`, `batch_003` | `1`: 71 · `2`: 71 · `3`: 71 *(68 valid + 3 bad each)* | **213** |
-| `meridian_t11.bronze.franchise_monthly_revenue` | `batch_001`, `batch_002`, `batch_003` | `1`: 19 · `2`: 19 · `3`: 19 *(16 valid + 3 bad each)* | **57** |
+| `meridian_t11.bronze.franchise_monthly_revenue` | `batch_001`, `batch_002`, `batch_003` | `1`: 51 · `2`: 51 · `3`: 51 *(48 valid + 3 bad each)* | **153** |
 | `meridian_t11.bronze.franchises` | `batch_001` *(once)* | `1`: 48 | **48** |
-| `meridian_t11.bronze.suppliers` | `batch_001` *(once)* | `1`: 27 | **27** |
+| `meridian_t11.bronze.suppliers` | `batch_001` *(initial)*, `batch_002`, `batch_003` *(changes)* | `1`: 27 · `2`: 4 · `3`: 4 | **35** |
 
 - **Incremental Append-Only & Time-Travel Proof (`meridian_t11.bronze.reviews`):**
   - `DESCRIBE HISTORY`: versions `2` (`epochId: 0`), `3` (`epochId: 1`), and `4` (`epochId: 2`) are all `STREAMING UPDATE` (`outputMode: Append`, `isBlindAppend: true`), each adding `1` file and **71** rows.
   - Time travel: `VERSION AS OF 0` → `0` rows · `VERSION AS OF 1` → `0` rows · `VERSION AS OF 2` → **71** rows · current (`v4`) → **213** rows.
 - **Design Deviation — Reporting Month for MoM Change (Package 11):** Because all raw `media_customer_reviews` rows fall in May 2024 only (`2024-05-20` to `2024-05-31`), raw month-on-month change has only one month (`NULL` delta). Rather than mutating raw Bronze dates, Phase 1 Bronze retains untouched source timestamps, and **Phase 2 Silver** adds a derived `reporting_date = add_months(review_date, _batch_num - 3)` (`batch 1 → 2024-03`, `batch 2 → 2024-04`, `batch 3 → 2024-05`). Across the 3 batches, **20 franchises appear in all 3 months** (e.g. `3000012`: `1 → 3 → 2`), enabling meaningful non-null MoM change in Visual Data Prep.
+- **Revenue Reload (Phase 2):** Revenue was first landed as 16 franchises per batch (19 rows each, 57 in total), which gave every franchise only one month. It was re-landed so each batch holds a third of every franchise's transactions, and only `bronze.franchise_monthly_revenue` was fully refreshed (57 → 153 rows). `bronze.reviews` was not touched, so its three incremental loads above still stand. `p1_pipeline_graph.jpg` shows the original 19-row load; [`evidence/p2_pipeline_graph.png`](evidence/p2_pipeline_graph.png) shows the current pipeline.
 - **Evidence Saved:** [`evidence/p1_volume_batches.png`](evidence/p1_volume_batches.png), [`evidence/p1_pipeline_graph.jpg`](evidence/p1_pipeline_graph.jpg), [`evidence/p1_delta_history.png`](evidence/p1_delta_history.png), [`evidence/p1_time_travel.png`](evidence/p1_time_travel.png).
 
 ## Phase 2 Silver Contract & Design
@@ -132,9 +133,38 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
   - `silver.franchise_monthly_revenue`: `valid_franchise_id` (`DROP ROW`), `non_negative_revenue` (`DROP ROW`), `positive_tx_count` (`DROP ROW`), `valid_revenue_month` (`WARN`).
   - `silver.franchises`: `valid_franchise_id` (`FAIL UPDATE` — dimension integrity is critical), `valid_country` (`WARN`).
 - **Quarantine & Reconciliation (`meridian_t11.ops`):** Every dropped and duplicate fact row is captured with `quarantine_reason` in `ops.quarantine_reviews` and `ops.quarantine_franchise_monthly_revenue`, reconciling `Bronze = Silver + Quarantine`.
-- **History / SCD Type 2 Rule:** `silver.suppliers` uses `AUTO CDC INTO ... STORED AS SCD TYPE 2 TRACK HISTORY ON is_approved`, sequenced by `effective_at` (`2024-03-01` for `batch_001`, `2024-04-01` for `batch_002`, `2024-05-01` for `batch_003`) to enable exact point-in-time joins (`__START_AT`, `__END_AT`) and demonstrate **>2 versions** (`4000000`–`4000001`: `Y → N → Y`).
+- **History / SCD Type 2 Rule:** `silver.suppliers` uses `AUTO CDC INTO ... STORED AS SCD TYPE 2 TRACK HISTORY ON is_approved`, sequenced by `effective_at` (`2024-03-01` for `batch_001`, `2024-04-01` for `batch_002`, `2024-05-01` for `batch_003`) to enable exact point-in-time joins (`__START_AT`, `__END_AT`) and demonstrate **>2 versions** (`4000000`–`4000001`: `true → false → true`).
 - **Package 11 Advanced Challenges (Silver):** Text cleansing, empty/duplicate-text flags, char/word counts, bakery/CX keyword array (`mentioned_keywords`), and Databricks `ai_analyze_sentiment()`. Scoring runs in the private streaming table `silver_review_sentiment`, so each landed row is scored once and later updates score only new rows (a full refresh of that table rescores everything). Results are stored as `sentiment_label` and numeric `sentiment_score` (`positive` = `+1.0`, `neutral`/`mixed` = `0.0`, `negative` = `-1.0`). If the AI function returns nothing, both stay `NULL` and are never counted as neutral.
 
+## Phase 2 Results
 
+**Reconciliation (Bronze = Silver + Quarantine)** — [`evidence/p2_reconciliation.png`](evidence/p2_reconciliation.png)
 
+| Entity | Bronze | Silver | Quarantine | Quarantine reasons |
+|---|---|---|---|---|
+| Reviews | 213 | 204 | 9 | 3 null ID, 3 empty text, 3 duplicate ID |
+| Franchise monthly revenue | 153 | 144 | 9 | 3 null franchise, 3 negative revenue, 3 duplicate |
 
+- **Expectations** ([`evidence/p2_expectations.png`](evidence/p2_expectations.png)): 11 checks in the latest update. The only failures are the bad rows the simulator injects. Duplicates are removed by the deduplication step, so they appear in quarantine rather than as expectation failures.
+- **Revenue by reporting month:** 48 franchises in each month; `22,167` (March), `21,366` (April), `22,938` (May). The total of `66,471` matches the source.
+- **Sentiment:** 85 negative, 73 mixed, 46 positive, 0 not scored. Two consecutive updates scored 207 rows and then 0, which shows reviews are not rescored. The 207 are 204 reviews plus the 3 injected duplicates.
+- **Supplier history** ([`evidence/p2_scd2_supplier_history.png`](evidence/p2_scd2_supplier_history.png)): 35 versions of 27 suppliers. Two suppliers have three versions and four have two.
+
+### Visual data prep
+
+`vdp_monthly_franchise_reviews.designer.ipynb` answers *Monthly review count per franchise with month-on-month change* and writes `gold.vdp_monthly_franchise_reviews`.
+
+- **Operators:** source, filter, aggregate, join, multi-row formula, sort, select and output.
+- **Parameter:** `min_reporting_month` (default `2024-01`) sets the first month included.
+- **Months without reviews:** every franchise is paired with every month, so a missing month counts as 0 and `mom_change` always compares neighbouring months.
+- **Result:** 144 rows (48 franchises × 3 months) covering all 204 reviews. `mom_change` is `NULL` only for March, which has no earlier month. All rows were checked against `silver.reviews`.
+- **Evidence:** [`evidence/p2_vdp_canvas.png`](evidence/p2_vdp_canvas.png), [`evidence/p2_vdp_output_table.png`](evidence/p2_vdp_output_table.png).
+- **Job:** the visual data prep will run as a task of `meridian_t11_job` in Phase 5.
+
+### Official documentation used
+
+- [Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)
+- [`ai_analyze_sentiment` function](https://docs.databricks.com/aws/en/sql/language-manual/functions/ai_analyze_sentiment)
+- [`CREATE STREAMING TABLE`](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-ddl-create-streaming-table)
+- [Use parameters in Lakeflow Designer](https://docs.databricks.com/aws/en/designer/parameters)
+- [Built-in operators in Lakeflow Designer](https://docs.databricks.com/aws/en/designer/built-in-operators)

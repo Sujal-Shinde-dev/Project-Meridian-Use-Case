@@ -270,3 +270,61 @@ Across 48 franchises the correlation between average sentiment and total revenue
 - [`materialized_view` in pipeline Python](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-materialized-view)
 - [Configure a pipeline](https://docs.databricks.com/aws/en/ldp/configure-pipeline)
 - [Metric view YAML reference](https://docs.databricks.com/aws/en/uc-semantics/metric-views/yaml-reference)
+
+## Phase 4 Governance
+
+The SQL notebooks are in [`src/governance/`](src/governance), numbered in the order they run. File 2 runs before the pipeline because the Gold tables use its functions. File 3 runs after it.
+
+### Security model
+
+| Reader | Rows | Review text | Latitude and longitude |
+|---|---|---|---|
+| In `t11_admins` | All countries | Hidden | Rounded |
+| Listed in `gov.country_entitlements` | Only the listed countries | Hidden | Rounded |
+| Not listed | None | None | None |
+| Also in `t11_pii_readers` | Same rows as above | Real text | Exact |
+
+Being an admin does not unlock sensitive columns. Consumers (`account users`) can read Gold only. `gold.dim_suppliers` has no country, so it has no row filter.
+
+### Governed tags
+
+| Tag | Allowed values | Applied to |
+|---|---|---|
+| `medallion_layer` | landing, bronze, silver, gold, support | All 6 schemas |
+| `sensitivity` | public, internal, restricted | 10 sensitive columns |
+| `pii_type` | free_text, location | The same 10 columns |
+
+Evidence: [`evidence/p4_governed_tags.png`](evidence/p4_governed_tags.png).
+
+### Controls
+
+| Control | Function | Applied to |
+|---|---|---|
+| Row filter | `gov.country_filter` | `fct_reviews`, `fct_franchise_monthly_revenue`, `dim_franchises` |
+| Mask, full redaction | `gov.mask_review_text` | `fct_reviews.review_text` |
+| Mask, partial (1 decimal, about 11 km) | `gov.mask_location` | `dim_franchises.latitude`, `dim_franchises.longitude` |
+
+- **Attached in the pipeline code:** Gold tables are owned by the pipeline, so the filter and masks are part of each table definition instead of being added with `ALTER TABLE`.
+- **No silent row loss:** a pipeline refresh runs as its owner. If the facts read filtered Gold tables, an owner with limited access would lose rows without an error. Both facts therefore read from Silver, which has no filter.
+- **Bronze, Silver and quarantine are not masked:** the pipeline needs the original values. Consumers have no access to these layers.
+- **Visual data prep table:** `gold.vdp_monthly_franchise_reviews` has no row filter, so it is not shared with consumers.
+
+### Test results
+
+The same queries were run before and after each change.
+
+| Change | Result | Evidence |
+|---|---|---|
+| Join `t11_pii_readers` | Text changes from hidden to real, locations from rounded to exact | [before](evidence/p4_masks_before.png), [after](evidence/p4_masks_after.png) |
+| Leave `t11_admins` | 9 countries and 204 reviews become 2 countries and 117 reviews | [before](evidence/p4_row_filter_before.png), [after](evidence/p4_row_filter_after.png) |
+| Remove Australia from the entitlement table | Only Japan is left | No screenshot |
+
+After leaving `t11_admins`, the metric view, the monthly fact and `dim_franchises` also showed only the 2 entitled countries.
+
+**Audit** ([`evidence/p4_audit.png`](evidence/p4_audit.png)): 10 columns are tagged as restricted, with no failures. The 3 Gold columns are masked, and the other 7 are in layers that consumers cannot access.
+
+### Phase 4 documentation used
+
+- [Create and manage governed tags](https://docs.databricks.com/aws/en/admin/governed-tags/manage-governed-tags)
+- [Row filters and column masks](https://docs.databricks.com/aws/en/data-governance/unity-catalog/filters-and-masks/)
+- [Unity Catalog with pipelines](https://docs.databricks.com/aws/en/ldp/unity-catalog)

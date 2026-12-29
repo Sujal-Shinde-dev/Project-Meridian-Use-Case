@@ -1,0 +1,49 @@
+# Existing schemas and volume. prevent_destroy protects the data from being deleted.
+resources:
+  schemas:
+    landing:
+      name: landing
+      catalog_name: ${var.catalog}
+      comment: Raw file drops
+      lifecycle:
+        prevent_destroy: true
+    bronze:
+      name: bronze
+      catalog_name: ${var.catalog}
+      comment: Append-only raw tables
+      lifecycle:
+        prevent_destroy: true
+    silver:
+      name: silver
+      catalog_name: ${var.catalog}
+      comment: Validated, conformed tables
+      lifecycle:
+        prevent_destroy: true
+    gold:
+      name: gold
+      catalog_name: ${var.catalog}
+      comment: Business-ready models and metric views
+      lifecycle:
+        prevent_destroy: true
+    gov:
+      name: gov
+      catalog_name: ${var.catalog}
+      comment: Security functions and entitlement tables
+      lifecycle:
+        prevent_destroy: true
+    ops:
+      name: ops
+      catalog_name: ${var.catalog}
+      comment: Data quality results and monitoring
+      lifecycle:
+        prevent_destroy: true
+
+  volumes:
+    raw_files:
+      name: raw_files
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.landing.name}
+      volume_type: MANAGED
+      comment: Landing zone for batch file drops
+      lifecycle:
+        prevent_destroy: true

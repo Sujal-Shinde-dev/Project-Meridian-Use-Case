@@ -1,0 +1,19 @@
+# Bronze, Silver, quarantine and Gold in one pipeline
+resources:
+  pipelines:
+    meridian_pipeline:
+      name: meridian_${var.trainee}_pipeline
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.bronze.name}
+      serverless: true
+      continuous: false
+      channel: CURRENT
+      libraries:
+        - glob:
+            include: ../src/pipeline/**
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${resources.schemas.ops.name}
+        name: pipeline_event_log
+      lifecycle:
+        prevent_destroy: true

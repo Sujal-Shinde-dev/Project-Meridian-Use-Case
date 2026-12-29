@@ -1,0 +1,43 @@
+# Project Meridian bundle: deploys the whole project from Git
+bundle:
+  name: meridian_t11
+
+include:
+  - resources/*.yml
+
+sync:
+  exclude:
+    - evidence/**
+
+variables:
+  trainee:
+    description: Trainee number, used in object names
+    default: t11
+  catalog:
+    description: Unity Catalog catalog of the project
+    default: meridian_t11
+  warehouse_id:
+    description: SQL warehouse that runs the SQL notebooks
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+# Both targets use the same root_path, because Free Edition allows only one
+# pipeline. They update the same objects instead of creating a second copy.
+targets:
+  # Development: the schedule is deployed paused.
+  # "mode: development" is not used, because it would rename the schemas and pipeline.
+  dev:
+    default: true
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}
+    presets:
+      trigger_pause_status: PAUSED
+      pipelines_development: true
+
+  # Production: the schedule is active.
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}
+    git:
+      branch: main

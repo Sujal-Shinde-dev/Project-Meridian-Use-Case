@@ -1,0 +1,77 @@
+# One job that runs the whole project from start to end
+resources:
+  jobs:
+    meridian_job:
+      name: meridian_${var.trainee}_job
+      max_concurrent_runs: 1
+
+      parameters:
+        - name: batch_num   # auto = next missing batch, or 1, 2, 3
+          default: auto
+        - name: min_rows    # quality gate: fewest rows allowed in a Gold table
+          default: "1"
+
+      # Every day at 06:00 India time. The dev target deploys it paused.
+      schedule:
+        quartz_cron_expression: 0 0 6 * * ?
+        timezone_id: Asia/Kolkata
+
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+
+      tasks:
+        - task_key: governance_setup
+          notebook_task:
+            notebook_path: ../src/governance/2_security_functions.ipynb
+            warehouse_id: ${var.warehouse_id}
+
+        - task_key: land_files
+          depends_on:
+            - task_key: governance_setup
+          notebook_task:
+            notebook_path: ../src/notebooks/landing_simulator.ipynb
+            base_parameters:
+              catalog: ${var.catalog}
+
+        - task_key: land_supplier_changes
+          depends_on:
+            - task_key: land_files
+          notebook_task:
+            notebook_path: ../src/notebooks/land_supplier_scd2_changes.ipynb
+
+        - task_key: run_pipeline
+          depends_on:
+            - task_key: land_supplier_changes
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.meridian_pipeline.id}
+
+        - task_key: metric_view
+          depends_on:
+            - task_key: run_pipeline
+          notebook_task:
+            notebook_path: ../src/metric_views/mv_bakehouse_voice.ipynb
+            warehouse_id: ${var.warehouse_id}
+
+        - task_key: visual_data_prep
+          depends_on:
+            - task_key: run_pipeline
+          notebook_task:
+            notebook_path: ../vdp_monthly_franchise_reviews.designer.ipynb
+
+        - task_key: tags_and_grants
+          depends_on:
+            - task_key: metric_view
+          notebook_task:
+            notebook_path: ../src/governance/3_tags_and_grants.ipynb
+            warehouse_id: ${var.warehouse_id}
+
+        - task_key: quality_gate
+          depends_on:
+            - task_key: tags_and_grants
+            - task_key: visual_data_prep
+          notebook_task:
+            notebook_path: ../src/notebooks/quality_gate.ipynb
+            base_parameters:
+              catalog: ${var.catalog}
+              run_id: "{{job.run_id}}"

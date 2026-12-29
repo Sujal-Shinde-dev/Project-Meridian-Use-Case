@@ -48,11 +48,11 @@
   - `sales_transactions` (aggregated per `franchiseID` + month) — **Second fact source** (grain: 1 row per `franchiseID` × `year_month`).
   - `sales_franchises` — **Dimension** (grain: 1 row per `franchiseID`).
   - `sales_suppliers` — **Dimension, SCD Type 2** (grain: 1 row per `supplierID` × effective version window, tracking changes to `approved` across ≥2 change batches).
-- **Gold Star Schema (Planned):**
-  - `gold.fct_reviews` — grain: 1 row per customer review (`new_id`), enriched with text quality/length/keyword features, `ai_analyze_sentiment()` score, `country` (row-filter dimension), and **point-in-time** join to the `dim_suppliers` version valid at `review_date`.
+- **Gold Star Schema** (built in Phase 3):
+  - `gold.fct_reviews` — grain: 1 row per customer review (`new_id`), enriched with text quality/length/keyword features, `ai_analyze_sentiment()` score, `country` (row-filter dimension), and **point-in-time** join to the `dim_suppliers` version valid on `reporting_date`.
   - `gold.fct_franchise_monthly_revenue` — grain: 1 row per `franchiseID` × `reporting_month`, carrying `country` (row-filter dimension) and point-in-time join to `dim_suppliers` valid for that period.
   - `gold.dim_franchises` — grain: 1 row per `franchiseID` (`country` as row-filter dimension; `latitude`/`longitude` masked).
-  - `gold.dim_suppliers` — SCD Type 2 conformed dimension (`__START_AT`, `__END_AT`, `is_current`).
+  - `gold.dim_suppliers` — SCD Type 2 conformed dimension (`valid_from`, `valid_to`, `is_current`).
   - `gold.vdp_monthly_franchise_reviews` — Visual data prep output answering: *Monthly review count per franchise with month-on-month change*.
 - **Row-Filter Dimension:** `country` (Franchise country) on Gold facts and `dim_franchises`, backed by an entitlement mapping table in `meridian_t11.gov`.
 - **Sensitive Columns to Mask:**
@@ -63,7 +63,7 @@
   1. Reviews per franchise
   2. Review trend (over time)
   3. Sentiment score (derived from `ai_analyze_sentiment()`, with documented fallback/caveats)
-  4. Approved-supplier share (ratio of sums, using `LEFT JOIN` handling for the 21 unmatched supplier IDs)
+  4. Approved-supplier share (ratio of sums over reviews with a known supplier, shown together with supplier coverage because 21 supplier IDs are unmatched)
   5. Revenue per review (ratio of sums across franchise-month revenue and reviews)
 - **Advanced Challenges Plan:**
   1. **Text processing in Silver:** Cleanse whitespace/formatting, flag empty and duplicate reviews (`12` duplicate strings exist already in raw data), derive character/word length and keyword features.
@@ -120,7 +120,7 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 
 ## Phase 2 Silver Contract & Design
 
-- **Folder Layout (Single SDP Pipeline `meridian_t11_pipeline`):** `src/pipeline/bronze/`, `src/pipeline/silver/`, `src/pipeline/ops/` (and `gold/` in Phase 3) — all picked up automatically by the pipeline glob `pipeline/**`.
+- **Folder Layout (Single SDP Pipeline `meridian_t11_pipeline`):** `src/pipeline/bronze/`, `src/pipeline/silver/`, `src/pipeline/ops/`, `src/pipeline/gold/` — all picked up automatically by the pipeline glob `pipeline/**`.
 - **Naming & Column Conventions:** `snake_case` business-friendly names in Silver (e.g., `new_id` → `review_id`, `franchiseID` → `franchise_id`, `zipcode` → `postal_code`, `approved` → `is_approved`). Lineage columns (`_batch_num`, `_source_file`, `_ingested_at`) retained for traceability.
 - **Data Types:** IDs cast to `INT`/`BIGINT`; timestamps to `TIMESTAMP`; reporting dates to `DATE`/`STRING` (`yyyy-MM`); coordinates to `DOUBLE`; revenue to `DECIMAL(12,2)`; flags to `BOOLEAN`.
 - **Uniqueness & Deduplication:**
@@ -168,3 +168,105 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 - [`CREATE STREAMING TABLE`](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-ddl-create-streaming-table)
 - [Use parameters in Lakeflow Designer](https://docs.databricks.com/aws/en/designer/parameters)
 - [Built-in operators in Lakeflow Designer](https://docs.databricks.com/aws/en/designer/built-in-operators)
+
+## Phase 3 Gold and Metric View
+
+The Gold tables are PySpark notebooks in [`src/pipeline/gold/`](src/pipeline/gold). They run in the same pipeline as Bronze and Silver, so one update builds all three layers ([`evidence/p3_pipeline_graph.png`](evidence/p3_pipeline_graph.png)). Every table comment states the grain, and every column has a description.
+
+### Star schema
+
+```mermaid
+erDiagram
+    dim_franchises ||--o{ fct_reviews : franchise_id
+    dim_suppliers |o--o{ fct_reviews : supplier_key
+    dim_franchises ||--o{ fct_franchise_monthly_revenue : franchise_id
+    dim_suppliers |o--o{ fct_franchise_monthly_revenue : supplier_key
+
+    dim_franchises {
+        bigint franchise_id PK
+        string franchise_name
+        string country
+        string store_size
+        bigint supplier_id
+    }
+    dim_suppliers {
+        string supplier_key PK
+        bigint supplier_id
+        boolean is_approved
+        date valid_from
+        date valid_to
+    }
+    fct_reviews {
+        int review_id PK
+        bigint franchise_id FK
+        string supplier_key FK
+        string country
+        date reporting_month
+        decimal sentiment_score
+        boolean is_supplier_approved
+    }
+    fct_franchise_monthly_revenue {
+        bigint franchise_id PK, FK
+        date reporting_month PK
+        string supplier_key FK
+        string country
+        decimal total_revenue
+        bigint review_count
+    }
+```
+
+The diagram shows the main columns only.
+
+| Table | Grain | Rows |
+|---|---|---|
+| `gold.dim_franchises` | 1 row per franchise | 48 |
+| `gold.dim_suppliers` | 1 row per supplier version | 35 |
+| `gold.fct_reviews` | 1 row per customer review | 204 |
+| `gold.fct_franchise_monthly_revenue` | 1 row per franchise per reporting month | 144 |
+
+### Design decisions
+
+- **Conformed dimensions:** both facts use the same `dim_franchises` and `dim_suppliers`. Both also carry `country` for the Phase 4 row filter.
+- **Point-in-time join:** each review gets the supplier version valid on its `reporting_date`. For 20 reviews this gives a different approval status from the supplier's current one.
+- **Unknown suppliers:** 21 franchises point to suppliers that are not in the source. `LEFT JOIN` keeps their 63 reviews with an empty `supplier_key`.
+- **No repeated revenue:** reviews are totalled per franchise and month before they are joined to revenue.
+
+### Metric view
+
+[`src/metric_views/mv_bakehouse_voice.sql`](src/metric_views/mv_bakehouse_voice.sql) defines `gold.mv_bakehouse_voice` over the monthly fact ([`evidence/p3_metric_view.png`](evidence/p3_metric_view.png)). It can be sliced by `reporting_month`, `country`, `franchise_name` and `store_size`. Every ratio is a sum divided by a sum or by a distinct count, so it stays correct at any level.
+
+| Measure | Formula | Result |
+|---|---|---|
+| `total_reviews` | Number of reviews (by month, this is the review trend) | 204 |
+| `reviews_per_franchise` | Reviews / franchises | 4.25 |
+| `sentiment_score` | Sum of scores / scored reviews (-1 to 1) | -0.19 |
+| `approved_supplier_share` | Reviews with an approved supplier / reviews with a known supplier | 88.7% |
+| `supplier_coverage` | Reviews with a known supplier / all reviews | 69.1% |
+| `revenue_per_review` | Revenue / reviews | 325.84 |
+
+`approved_supplier_share` leaves out reviews with an unknown supplier, because counting them as not approved would be a guess. Read it together with `supplier_coverage`.
+
+### KPI reconciliation
+
+The first query in [`src/metric_views/kpi_checks.sql`](src/metric_views/kpi_checks.sql) compares the metric view with `gold.fct_reviews` ([`evidence/p3_kpi_reconciliation.png`](evidence/p3_kpi_reconciliation.png)).
+
+| Month | Reviews (view / fact) | Sentiment (view / fact) | Result |
+|---|---|---|---|
+| 2024-03 | 68 / 68 | -0.2794 / -0.2794 | MATCH |
+| 2024-04 | 68 / 68 | -0.2059 / -0.2059 | MATCH |
+| 2024-05 | 68 / 68 | -0.0882 / -0.0882 | MATCH |
+
+### Sentiment and revenue
+
+Across 48 franchises the correlation between average sentiment and total revenue is **0.097**, so there is no clear link ([`evidence/p3_sentiment_revenue_correlation.png`](evidence/p3_sentiment_revenue_correlation.png)).
+
+- **Small sample:** there are only 4.25 reviews per franchise on average.
+- **Different dates:** in the source, sales cover 1-17 May 2024 and reviews cover 20-31 May 2024.
+- **Synthetic months:** the reporting months come from the landing batches, so the monthly trends are not real trends. The correlation uses franchise totals, which the batches do not change.
+- **Correlation is not cause:** even a strong link would not prove that sentiment drives revenue.
+
+### Phase 3 documentation used
+
+- [`materialized_view` in pipeline Python](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-materialized-view)
+- [Configure a pipeline](https://docs.databricks.com/aws/en/ldp/configure-pipeline)
+- [Metric view YAML reference](https://docs.databricks.com/aws/en/uc-semantics/metric-views/yaml-reference)

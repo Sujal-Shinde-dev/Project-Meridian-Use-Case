@@ -117,5 +117,24 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 - **Design Deviation — Reporting Month for MoM Change (Package 11):** Because all raw `media_customer_reviews` rows fall in May 2024 only (`2024-05-20` to `2024-05-31`), raw month-on-month change has only one month (`NULL` delta). Rather than mutating raw Bronze dates, Phase 1 Bronze retains untouched source timestamps, and **Phase 2 Silver** adds a derived `reporting_date = add_months(review_date, _batch_num - 3)` (`batch 1 → 2024-03`, `batch 2 → 2024-04`, `batch 3 → 2024-05`). Across the 3 batches, **20 franchises appear in all 3 months** (e.g. `3000012`: `1 → 3 → 2`), enabling meaningful non-null MoM change in Visual Data Prep.
 - **Evidence Saved:** [`evidence/p1_volume_batches.png`](evidence/p1_volume_batches.png), [`evidence/p1_pipeline_graph.jpg`](evidence/p1_pipeline_graph.jpg), [`evidence/p1_delta_history.png`](evidence/p1_delta_history.png), [`evidence/p1_time_travel.png`](evidence/p1_time_travel.png).
 
+## Phase 2 Silver Contract & Design
+
+- **Folder Layout (Single SDP Pipeline `meridian_t11_pipeline`):** `src/pipeline/bronze/`, `src/pipeline/silver/`, `src/pipeline/ops/` (and `gold/` in Phase 3) — all picked up automatically by the pipeline glob `pipeline/**`.
+- **Naming & Column Conventions:** `snake_case` business-friendly names in Silver (e.g., `new_id` → `review_id`, `franchiseID` → `franchise_id`, `zipcode` → `postal_code`, `approved` → `is_approved`). Lineage columns (`_batch_num`, `_source_file`, `_ingested_at`) retained for traceability.
+- **Data Types:** IDs cast to `INT`/`BIGINT`; timestamps to `TIMESTAMP`; reporting dates to `DATE`/`STRING` (`yyyy-MM`); coordinates to `DOUBLE`; revenue to `DECIMAL(12,2)`; flags to `BOOLEAN`.
+- **Uniqueness & Deduplication:**
+  - `silver.reviews`: guaranteed **1 row per `review_id`** (earliest `_batch_num`, `_ingested_at` kept). Raw duplicate *review text* across different `review_id`s is flagged via `is_duplicate_text` rather than deleted.
+  - `silver.franchise_monthly_revenue`: guaranteed **1 row per `(franchise_id, revenue_month)`**.
+  - `silver.franchises`: guaranteed **1 row per `franchise_id`**.
+  - `silver.suppliers`: **1 active row per `supplier_id`** (`__END_AT IS NULL`), full history preserved as SCD Type 2.
+- **Data Quality Expectations & Justified Actions:**
+  - `silver.reviews`: `valid_review_id` (`DROP ROW` — no PK), `non_empty_review_text` (`DROP ROW` — corrupts sentiment/length KPIs), `valid_franchise_id` (`DROP ROW` — breaks country row filter & join), `reasonable_review_date` (`WARN` — tracks anomalies without losing feedback).
+  - `silver.franchise_monthly_revenue`: `valid_franchise_id` (`DROP ROW`), `non_negative_revenue` (`DROP ROW`), `positive_tx_count` (`DROP ROW`), `valid_revenue_month` (`WARN`).
+  - `silver.franchises`: `valid_franchise_id` (`FAIL UPDATE` — dimension integrity is critical), `valid_country` (`WARN`).
+- **Quarantine & Reconciliation (`meridian_t11.ops`):** Every dropped and duplicate fact row is captured with `quarantine_reason` in `ops.quarantine_reviews` and `ops.quarantine_franchise_monthly_revenue`, reconciling `Bronze = Silver + Quarantine`.
+- **History / SCD Type 2 Rule:** `silver.suppliers` uses `AUTO CDC INTO ... STORED AS SCD TYPE 2 TRACK HISTORY ON is_approved`, sequenced by `effective_at` (`2024-03-01` for `batch_001`, `2024-04-01` for `batch_002`, `2024-05-01` for `batch_003`) to enable exact point-in-time joins (`__START_AT`, `__END_AT`) and demonstrate **>2 versions** (`4000000`–`4000001`: `Y → N → Y`).
+- **Package 11 Advanced Challenges (Silver):** Text cleansing, empty/duplicate-text flags, char/word counts, bakery/CX keyword array (`mentioned_keywords`), and Databricks `ai_analyze_sentiment()` scored once and persisted as `sentiment_label` + numeric `sentiment_score` (`+1.0` / `0.0` / `-1.0`).
+
+
 
 

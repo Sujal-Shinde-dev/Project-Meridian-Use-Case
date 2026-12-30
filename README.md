@@ -1,11 +1,11 @@
 # Project-Meridian-Use-Case
 
 **Package 11:** Meridian Bakehouse Voice (`samples.bakehouse` | Advanced theme: Unstructured text)
-**Catalog:** `meridian_t11` | **CLI Profile:** `dbc-20f83faf-a468` | **Warehouse:** `Serverless Starter Warehouse` (`4631b344d98c05a7`, `dbsql_version: 2026.49`)
+**Catalog:** `meridian_t11` | **CLI Profile:** `meridian` | **Warehouse:** `Serverless Starter Warehouse` (`4631b344d98c05a7`, `dbsql_version: 2026.49`)
 
 ## Phase 0 Workspace & Deviations
 
-- **Initial Setup Completed:** Created catalog `meridian_t11` with schemas `landing`, `bronze`, `silver`, `gold`, `gov`, and `ops`, plus Managed Volume `meridian_t11.landing.raw_files`. Created groups `t11_admins` and `t11_pii_readers`; assigned `sujalshinde1404@gmail.com` to `t11_admins` only. Evidence screenshot: [`evidence/p0_catalog_schemas_volume.png`](evidence/p0_catalog_schemas_volume.png).
+- **Initial Setup Completed:** Created catalog `meridian_t11` with schemas `landing`, `bronze`, `silver`, `gold`, `gov`, and `ops`, plus Managed Volume `meridian_t11.landing.raw_files`. Created groups `t11_admins` and `t11_pii_readers`; assigned my user to `t11_admins` only. Evidence screenshot: [`evidence/p0_catalog_schemas_volume.png`](evidence/p0_catalog_schemas_volume.png).
 - **Previews Page on Free Edition:** The self-service Previews toggle page referenced in Phase 0 Step 2 is not exposed in the Databricks Free Edition workspace UI or user dropdown menu, as preview enablement is managed centrally by Databricks on Free Edition. Verified via the Databricks CLI/API and SQL Warehouse that all three mandatory features are active by default:
   - **Visual Data Prep (Lakeflow Designer):** Enabled via workspace flags `lf_pipelines_auth` (*Lakeflow Pipelines Editor*), `expanded_consumer_entitlement_policy_for_workspace` (grants creating/editing Visual Data Prep assets), `lakeflow_new_jobs_ui`, and `dabs_visual_edit` (all `true`).
   - **Governed Tags:** Confirmed live via `databricks tag-policies list-tag-policies` (**124** active governed tag policies returned), with `tag_propagation_workspace`, `metadata_automations`, `dc_custom_tags`, and `abac_on_views` all `true`.
@@ -606,3 +606,44 @@ The restricted refresh was done with the same user, by leaving `t11_admins` for 
 
 - [Connect Power BI Desktop to Databricks](https://docs.databricks.com/aws/en/partners/bi/power-bi/desktop)
 - [DirectQuery in Power BI](https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-directquery-about)
+
+## Phase 10 Production Run and Review
+
+### Production run
+
+The `prod` target can only be deployed from the `main` branch. It makes the daily 06:00 schedule active.
+
+```
+git switch main
+git pull
+databricks bundle deploy -t prod
+```
+
+After one scheduled run, the schedule is paused again to protect the daily quota.
+
+### Where to find each part
+
+| Part | Section |
+|---|---|
+| Data profile and design note | [Phase 0](#phase-0-data-profile-samplesbakehouse) |
+| Silver contract | [Phase 2](#phase-2-silver-contract--design) |
+| KPI definitions | [Metric view](#metric-view) |
+| Security model | [Phase 4](#security-model) |
+| Design decisions | [Phase 3](#design-decisions), [Phase 5](#design-decisions-1) and [Power BI](#import-or-directquery) |
+| Documentation used | End of each phase |
+
+### Deviations from the brief
+
+| Deviation | Reason |
+|---|---|
+| The Previews page was not checked in the UI | Free Edition does not show it. The three features were tested directly instead (Phase 0) |
+| The reporting months are simulated from the landing batches | The source has only one month of reviews, so month-on-month change would be empty. The source dates are kept (Phases 1 and 2) |
+| `dev` and `prod` manage the same objects | Free Edition allows one active pipeline (Phase 5) |
+| The catalog, groups and governed tags are created once by hand | They are needed before the first run, and governed tags belong to the account (Phase 5) |
+| The Genie Agent is not in the bundle | It is set up and tested in the workspace (Phase 8) |
+| Restricted access was tested with one user | The same user left `t11_admins` for each test (Phases 4, 6, 8 and 9) |
+
+### Phase 10 documentation used
+
+- [Bundle deployment modes](https://docs.databricks.com/aws/en/dev-tools/bundles/deployment-modes)
+- [Schedules and triggers for jobs](https://docs.databricks.com/aws/en/jobs/scheduled)

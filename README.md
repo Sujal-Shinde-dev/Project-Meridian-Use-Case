@@ -339,7 +339,7 @@ One bundle deploys the project and one job runs it.
 | [`resources/schemas.yml`](resources/schemas.yml) | 6 schemas and the `raw_files` volume |
 | [`resources/pipeline.yml`](resources/pipeline.yml) | `meridian_t11_pipeline` |
 | [`resources/job.yml`](resources/job.yml) | `meridian_t11_job` |
-| [`resources/dashboards.yml`](resources/dashboards.yml) | The dashboard (Phase 6) |
+| [`resources/dashboards.yml`](resources/dashboards.yml) | The two dashboards (Phases 6 and 7) |
 
 ### Deploy and run
 
@@ -455,3 +455,53 @@ The restricted view was tested with the same user, by leaving `t11_admins` for t
 - [Dashboard parameters](https://docs.databricks.com/aws/en/dashboards/manage/filters/parameters)
 - [Query parameters](https://docs.databricks.com/aws/en/sql/user/queries/query-parameters)
 - [Bundle resources](https://docs.databricks.com/aws/en/dev-tools/bundles/resources)
+
+## Phase 7 Operations Dashboard
+
+The dashboard "Meridian Operations" shows whether the platform is healthy. The bundle deploys it from [`src/dashboards/operations.lvdash.json`](src/dashboards/operations.lvdash.json). It has two pages and 12 widgets.
+
+### Questions and sources
+
+| Question | Widget | Source |
+|---|---|---|
+| Did the last run succeed? | Last job run result, Job runs | `system.lakeflow.job_run_timeline`, `system.lakeflow.job_task_run_timeline` |
+| Which task is slowest? | Average task duration | `system.lakeflow.job_task_run_timeline` |
+| How long do pipeline updates take? | Pipeline update duration | `system.lakeflow.pipeline_update_timeline` |
+| Is data quality getting worse? | Quality gate results, Failed expectation checks per update, Expectation pass and fail counts per update | `ops.quality_results`, `ops.pipeline_event_log` |
+| Where does Gold data come from? | Gold data lineage | `system.access.table_lineage` |
+| What consumes compute, and what would it cost? | DBUs used, Estimated cost, Compute usage by product | `system.billing.usage`, `system.billing.list_prices` |
+| Which queries are slow? | Slowest queries | `system.query.history` |
+
+The job and pipeline are found by name in `system.lakeflow.jobs` and `system.lakeflow.pipelines`. The columns of each table were checked before writing the queries.
+
+### Findings on 30 December 2026
+
+- **Runs:** the last run succeeded. Two earlier attempts failed.
+- **Deliberate failure from Phase 5:** visible as `ERROR` with the failed task `quality_gate` in "Job runs", and as 4 failed checks in "Quality gate results". The repair is the row above it, `SUCCEEDED`.
+- **Slowest task:** `run_pipeline`, 61 seconds on average.
+- **Data quality:** not getting worse. Every update has 12 failed expectation checks, because each update checks the same injected bad rows again.
+- **Compute:** about 90 DBUs in the last 30 days. Genie is the largest part (free usage), then SQL.
+
+### System tables that could not be used
+
+None. Every system table needed was readable, so no alternative source was required. Three limits to know:
+
+- **Cost is an estimate:** it is usage multiplied by the list price. Free Edition is not billed.
+- **Data arrives with a delay:** system tables are not real time, so a new run can take some time to appear.
+- **Lineage gap:** `gold.vdp_monthly_franchise_reviews` is not in the lineage widget, because its reads and writes are recorded as separate events. It reads `silver.reviews` and `silver.franchises`.
+
+The dashboard uses individual data permissions, so a viewer also needs access to the system tables.
+
+### Evidence
+
+- [Run health page](evidence/p7_run_health.png)
+- [Cost and usage page](evidence/p7_cost_usage.png)
+
+### Phase 7 documentation used
+
+- [System tables](https://docs.databricks.com/aws/en/admin/system-tables/)
+- [Jobs system tables](https://docs.databricks.com/aws/en/admin/system-tables/jobs)
+- [Billable usage system table](https://docs.databricks.com/aws/en/admin/system-tables/billing)
+- [Query history system table](https://docs.databricks.com/aws/en/admin/system-tables/query-history)
+- [Lineage system tables](https://docs.databricks.com/aws/en/admin/system-tables/lineage)
+- [Pipeline event log](https://docs.databricks.com/aws/en/ldp/monitor-event-logs)

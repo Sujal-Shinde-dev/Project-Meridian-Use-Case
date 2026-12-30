@@ -7,3 +7,10 @@ resources:
       file_path: ../src/dashboards/bakehouse_voice.lvdash.json
       warehouse_id: ${var.warehouse_id}
       embed_credentials: false
+
+    # Two pages on system tables: run health, and cost and usage
+    operations:
+      display_name: Meridian Operations
+      file_path: ../src/dashboards/operations.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      embed_credentials: false

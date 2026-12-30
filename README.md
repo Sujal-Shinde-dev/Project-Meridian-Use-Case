@@ -619,7 +619,9 @@ git pull
 databricks bundle deploy -t prod
 ```
 
-After one scheduled run, the schedule is paused again to protect the daily quota.
+**Result:** the scheduler started the job on 30 December 2026 at 12:31. All 8 tasks succeeded in 2 min 32 s and no rows were added ([run history](evidence/p10_scheduled_run.png)).
+
+For this test the start time was moved from 06:00 to 12:31. Deploying `dev` afterwards sets it back to 06:00 and pauses the schedule, which protects the daily quota.
 
 ### Where to find each part
 

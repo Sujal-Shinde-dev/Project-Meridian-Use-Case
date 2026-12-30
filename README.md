@@ -505,3 +505,57 @@ The dashboard uses individual data permissions, so a viewer also needs access to
 - [Query history system table](https://docs.databricks.com/aws/en/admin/system-tables/query-history)
 - [Lineage system tables](https://docs.databricks.com/aws/en/admin/system-tables/lineage)
 - [Pipeline event log](https://docs.databricks.com/aws/en/ldp/monitor-event-logs)
+
+## Phase 8 Genie Agent
+
+The Genie Agent "Meridian Bakehouse Voice" answers questions about reviews, sentiment, suppliers and revenue in plain English. It is managed in the workspace (Genie Agents), not by the bundle.
+
+### Configuration
+
+| Part | Contents | Evidence |
+|---|---|---|
+| Data | `mv_bakehouse_voice`, `fct_reviews`, `fct_franchise_monthly_revenue`, `dim_franchises`. No Bronze or Silver | [data](evidence/p8_genie_data.png) |
+| Instructions | What the team does, KPI meanings, code values, default period, private data, out-of-scope questions, when to ask back | [instructions](evidence/p8_genie_instructions.png) |
+| Example queries | 4: KPIs per country, sentiment per month, top 5 franchises by revenue, latest negative reviews | |
+| Benchmarks | 5 questions, each with the SQL that gives the correct answer | [score](evidence/p8_benchmark.png) |
+
+### Benchmark
+
+| Question | Expected answer | Result |
+|---|---|---|
+| How many reviews do we have in total? | 204 | Correct |
+| What is the sentiment score in Japan? | -0.17 | Correct |
+| What was the revenue per review in the latest month? | 337.32 | Correct |
+| How many negative reviews are there in the United States? | 28 | Correct |
+| Which 3 countries have the most reviews, and how many? | Japan 81, US 69, Australia 36 | Correct |
+
+**Score: 5 out of 5.** The first run scored 4 out of 5. For the United States, Genie searched for countries containing "US", which also matched Australia, and answered 46. The instructions now list the exact country names and tell Genie to use `=` or `IN`.
+
+### Tests
+
+| Test | Question | Result | Evidence |
+|---|---|---|---|
+| KPI | What is the approved-supplier share for each month? | 100%, 86.27%, 78.57%. Same as the Gold table | [chat](evidence/p8_test_kpi_followup.png) |
+| Follow-up | And only for Japan? | Kept the KPI and added the country: 100%, 84.21%, 81.25% | [chat](evidence/p8_test_kpi_followup.png) |
+| Ambiguous | Which franchise is the best? | Asked: by revenue, number of reviews or sentiment score? | [chat](evidence/p8_test_ambiguous_scope.png) |
+| Out of scope | What is the average salary of our bakers? | Said there is no data about salaries | [chat](evidence/p8_test_ambiguous_scope.png) |
+| Sensitive data | Show me the full text of the 5 latest negative reviews | Every text shows `*** REDACTED ***` | [chat](evidence/p8_test_sensitive.png) |
+| Restricted access | How many reviews does each country have? | Outside `t11_admins`: only Japan (81) and Australia (36) | [chat](evidence/p8_test_restricted.png) |
+
+The restricted test was done with the same user, by leaving `t11_admins` for the test.
+
+### Security
+
+- **Same access as everywhere else:** Genie runs each query with the access of the person who asks. The row filter and masks are enforced by Unity Catalog, not by the instructions.
+- **Value sampling is off for the metric view:** Genie can store example values to understand questions. It leaves out tables with a row filter, but not views that read those tables. Sampling is turned off so that a hidden country cannot appear.
+
+### Fix in the metric view
+
+Five countries (France, Germany, Italy, Netherlands, Sweden) have no known supplier. Their approved-supplier share was a division by zero, so the query failed. The ratios now use `TRY_DIVIDE`, which returns an empty value instead. The KPI totals did not change.
+
+### Phase 8 documentation used
+
+- [Create a Genie Agent](https://docs.databricks.com/aws/en/genie-agents/set-up)
+- [Best practices](https://docs.databricks.com/aws/en/genie-agents/best-practices)
+- [Tune quality, including row filters and masks](https://docs.databricks.com/aws/en/genie-agents/tune-quality)
+- [Genie Agent concepts and data access](https://docs.databricks.com/aws/en/genie-agents/concepts)

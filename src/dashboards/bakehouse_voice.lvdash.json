@@ -49,7 +49,7 @@
       "layout": [
         {
           "position": {
-            "height": 4,
+            "height": 3,
             "width": 12,
             "x": 0,
             "y": 0
@@ -57,9 +57,6 @@
           "widget": {
             "multilineTextboxSpec": {
               "lines": [
-                "# Meridian Bakehouse Voice\n",
-                "Customer reviews, reputation and revenue of the bakehouse franchises.\n",
-                "\n",
                 "- **Reviews per franchise:** reviews divided by number of franchises\n",
                 "- **Sentiment score:** average from -1 (negative) to 1 (positive), scored by AI\n",
                 "- **Approved-supplier share:** share of reviews made while the supplier was approved, counting only known suppliers\n",
@@ -76,7 +73,7 @@
             "height": 2,
             "width": 6,
             "x": 0,
-            "y": 4
+            "y": 3
           },
           "widget": {
             "name": "filter_country",
@@ -137,7 +134,7 @@
             "height": 2,
             "width": 6,
             "x": 6,
-            "y": 4
+            "y": 3
           },
           "widget": {
             "name": "parameter_sentiment",
@@ -197,7 +194,7 @@
             "height": 3,
             "width": 3,
             "x": 0,
-            "y": 6
+            "y": 5
           },
           "widget": {
             "name": "kpi_reviews_per_franchise",
@@ -244,7 +241,7 @@
             "height": 3,
             "width": 3,
             "x": 3,
-            "y": 6
+            "y": 5
           },
           "widget": {
             "name": "kpi_sentiment_score",
@@ -291,7 +288,7 @@
             "height": 3,
             "width": 3,
             "x": 6,
-            "y": 6
+            "y": 5
           },
           "widget": {
             "name": "kpi_approved_supplier_share",
@@ -338,7 +335,7 @@
             "height": 3,
             "width": 3,
             "x": 9,
-            "y": 6
+            "y": 5
           },
           "widget": {
             "name": "kpi_revenue_per_review",
@@ -385,7 +382,7 @@
             "height": 6,
             "width": 6,
             "x": 0,
-            "y": 9
+            "y": 8
           },
           "widget": {
             "name": "trend_reviews",
@@ -444,7 +441,7 @@
             "height": 6,
             "width": 6,
             "x": 6,
-            "y": 9
+            "y": 8
           },
           "widget": {
             "name": "trend_sentiment",
@@ -503,7 +500,7 @@
             "height": 6,
             "width": 12,
             "x": 0,
-            "y": 15
+            "y": 14
           },
           "widget": {
             "name": "reviews_by_country",
@@ -563,7 +560,7 @@
             "height": 8,
             "width": 12,
             "x": 0,
-            "y": 21
+            "y": 20
           },
           "widget": {
             "name": "review_details",
@@ -639,7 +636,7 @@
             "height": 6,
             "width": 12,
             "x": 0,
-            "y": 29
+            "y": 28
           },
           "widget": {
             "name": "revenue_per_review_by_store_size",

@@ -559,3 +559,50 @@ Five countries (France, Germany, Italy, Netherlands, Sweden) have no known suppl
 - [Best practices](https://docs.databricks.com/aws/en/genie-agents/best-practices)
 - [Tune quality, including row filters and masks](https://docs.databricks.com/aws/en/genie-agents/tune-quality)
 - [Genie Agent concepts and data access](https://docs.databricks.com/aws/en/genie-agents/concepts)
+
+## Phase 9 Power BI
+
+[`powerbi/meridian_bakehouse_voice.pbix`](powerbi/meridian_bakehouse_voice.pbix) is a one-page report on the Gold tables. It has 4 KPI cards, a sentiment trend by month, reviews by country, a reporting month slicer and a table with the masked review text.
+
+### Connection
+
+- **Connector:** the Databricks connector in Power BI Desktop, connected to the SQL warehouse `Serverless Starter Warehouse`.
+- **Authentication:** OAuth. No personal access token was created, so there is none to store or revoke. Power BI keeps the login on the computer, not in the report file.
+- **Tables:** `dim_franchises`, `fct_franchise_monthly_revenue` and `fct_reviews`. Both facts link to `dim_franchises` on `franchise_id`.
+
+### Import or DirectQuery
+
+The report uses **Import**. The data is small, and the 2X-Small warehouse is shared with the job, the dashboards and Genie. Import uses the warehouse only during a refresh. DirectQuery would send queries on every click.
+
+An imported file keeps the rows of the last person who refreshed it. Anyone who opens the file sees those rows, so it must only be shared with people who may see them. The review texts in this file are masked.
+
+### KPIs
+
+The KPIs are rebuilt in DAX on `fct_franchise_monthly_revenue`, as ratios of sums like in the metric view. The metric view's ratios cannot be added up again in an imported table.
+
+| KPI | DAX |
+|---|---|
+| Reviews per franchise | `DIVIDE(SUM([review_count]), DISTINCTCOUNT([franchise_id]))` |
+| Sentiment score | `DIVIDE(SUM([sentiment_score_sum]), SUM([scored_review_count]))` |
+| Approved supplier share | `DIVIDE(SUM([approved_supplier_reviews]), SUM([known_supplier_reviews]))` |
+| Revenue per review | `DIVIDE(SUM([total_revenue]), SUM([review_count]))` |
+
+### Reconciliation and restricted refresh
+
+| KPI | Databricks dashboard | Power BI | Power BI, outside `t11_admins` |
+|---|---|---|---|
+| Reviews per franchise | 4.25 | 4.25 | 4.50 |
+| Sentiment score | -0.19 | -0.19 | -0.22 |
+| Approved supplier share | 88.7% | 88.7% | 86.2% |
+| Revenue per review | 325.84 | 325.84 | 254.72 |
+| Countries | 9 | 9 | Japan and Australia |
+| `review_text` | Masked | Masked | Masked |
+
+Evidence: [dashboard](evidence/p6_dashboard_published.png), [Power BI](evidence/p9_powerbi_report.png), [restricted refresh](evidence/p9_powerbi_restricted.png).
+
+The restricted refresh was done with the same user, by leaving `t11_admins` for the test.
+
+### Phase 9 documentation used
+
+- [Connect Power BI Desktop to Databricks](https://docs.databricks.com/aws/en/partners/bi/power-bi/desktop)
+- [DirectQuery in Power BI](https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-directquery-about)

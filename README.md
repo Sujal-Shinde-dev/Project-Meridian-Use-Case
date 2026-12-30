@@ -516,7 +516,7 @@ The Genie Agent "Meridian Bakehouse Voice" answers questions about reviews, sent
 |---|---|---|
 | Data | `mv_bakehouse_voice`, `fct_reviews`, `fct_franchise_monthly_revenue`, `dim_franchises`. No Bronze or Silver | [data](evidence/p8_genie_data.png) |
 | Instructions | What the team does, KPI meanings, code values, default period, private data, out-of-scope questions, when to ask back | [instructions](evidence/p8_genie_instructions.png) |
-| Example queries | 4: KPIs per country, sentiment per month, top 5 franchises by revenue, latest negative reviews | |
+| Example queries | 4: KPIs per country, sentiment per month, top 5 franchises by revenue, latest negative reviews | [examples](evidence/p8_genie_examples.png) |
 | Benchmarks | 5 questions, each with the SQL that gives the correct answer | [score](evidence/p8_benchmark.png) |
 
 ### Benchmark

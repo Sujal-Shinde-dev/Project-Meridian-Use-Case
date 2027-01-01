@@ -1,0 +1,45 @@
+# A push to dev validates the bundle and deploys the dev target (schedules paused).
+# prod is deployed only by hand from main, because it starts the daily schedules.
+name: CI/CD
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target to deploy (dev from the dev branch, prod from main)
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+permissions:
+  contents: read
+
+# Both targets manage the same objects, so only one deploy may run at a time
+concurrency:
+  group: databricks-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Validate and deploy
+    if: >-
+      github.event_name == 'push' ||
+      (inputs.target == 'dev' && github.ref_name == 'dev') ||
+      (inputs.target == 'prod' && github.ref_name == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TARGET: ${{ inputs.target || 'dev' }}
+      DATABRICKS_HOST: https://dbc-20f83faf-a468.cloud.databricks.com
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: databricks/setup-cli@v1.32.0
+        with:
+          version: 1.32.0
+      - name: Validate the bundle
+        run: databricks bundle validate -t "$TARGET"
+      - name: Deploy the bundle
+        run: databricks bundle deploy -t "$TARGET"

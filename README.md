@@ -411,6 +411,20 @@ Three things are done once, before the first run:
 
 The very first job run failed because `visual_data_prep` did not receive `min_reporting_month`. A job does not use the default saved in the notebook, so the value is now set in `job.yml`.
 
+### CI/CD (extra, not required by the brief)
+
+[`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) runs in GitHub Actions. It validates the bundle first and deploys it only if the validation passes.
+
+| Event | Result |
+|---|---|
+| Push to `dev` | Deploys the `dev` target, schedules paused |
+| Started by hand from `main`, target `prod` | Deploys the `prod` target, schedules active |
+
+- **`prod` is started by hand:** it makes the daily schedules active, which uses the daily quota. Both targets manage the same objects, so a later push to `dev` pauses the schedules again.
+- **Login:** a Databricks personal access token, stored as the encrypted GitHub secret `DATABRICKS_TOKEN`. It is never in the repository. Login without a token needs account-level access, which Free Edition does not have.
+- **Pull requests do not start the workflow:** the repository is public, so code from other people never runs with the token.
+- **Deploying does not run the job:** the workflow updates the code and settings only.
+
 ### Phase 5 documentation used
 
 - [Bundle configuration](https://docs.databricks.com/aws/en/dev-tools/bundles/settings)
@@ -418,6 +432,7 @@ The very first job run failed because `visual_data_prep` did not receive `min_re
 - [Bundle commands, including bind](https://docs.databricks.com/aws/en/dev-tools/cli/bundle-commands)
 - [Visual data prep in production](https://docs.databricks.com/aws/en/designer/production)
 - [Repair job failures](https://docs.databricks.com/aws/en/jobs/repair-job-failures)
+- [CI/CD with GitHub Actions](https://docs.databricks.com/aws/en/dev-tools/ci-cd/github)
 
 ## Phase 6 Saved Queries and Dashboard
 

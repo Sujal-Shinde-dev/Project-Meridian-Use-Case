@@ -534,12 +534,15 @@ The alert query was tested against the real run history by limiting it to three 
 | After the deliberate failure from Phase 5 | `ERROR` | 1 |
 | After the repair | `SUCCEEDED` | 0 |
 
-This tests the query and the condition. The email itself has not been tested with a live failure.
+The alert also ran once on its own schedule, on 1 January 2027 at 20:48. The status was `OK`, because the latest job run had succeeded ([alert history](evidence/p7_sql_alert.png)). For this test the alert was unpaused with a temporary start time, then set back to 07:00 and paused.
+
+The failure email has not been tested with a live failure.
 
 ### Evidence
 
 - [Run health page](evidence/p7_run_health.png)
 - [Cost and usage page](evidence/p7_cost_usage.png)
+- [SQL alert](evidence/p7_sql_alert.png)
 
 ### Phase 7 documentation used
 

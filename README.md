@@ -161,6 +161,30 @@ All 16 key Phase 7 system tables were tested directly with `SELECT COUNT(*)` on 
 - **Evidence:** [`evidence/p2_vdp_canvas.png`](evidence/p2_vdp_canvas.png), [`evidence/p2_vdp_output_table.png`](evidence/p2_vdp_output_table.png).
 - **Job:** the visual data prep runs as a task of `meridian_t11_job` (see Phase 5).
 
+**Generated code.** Lakeflow Designer saves each box as settings plus generated Python. This excerpt is from the box "Compute previous month and MoM change", shortened to the `mom_change` formula:
+
+```python
+config = {
+    "formulas": [
+        {
+            "type": "delta",
+            "target": "mom_change",
+            "source": "monthly_review_count",
+            "offset": 1,
+            "partition_by": ["franchise_id"],
+            "order_by": [{"column": "reporting_month", "direction": "asc"}]
+        }
+    ]
+}
+```
+
+The generated function behind the `delta` type uses a window over each franchise, ordered by month, and subtracts the previous row:
+
+```python
+previous = F.lag(F.col(source), offset).over(window)
+return df.withColumn(target, F.col(source) - previous)
+```
+
 ### Official documentation used
 
 - [Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)
@@ -340,6 +364,7 @@ One bundle deploys the project and one job runs it.
 | [`resources/pipeline.yml`](resources/pipeline.yml) | `meridian_t11_pipeline` |
 | [`resources/job.yml`](resources/job.yml) | `meridian_t11_job` |
 | [`resources/dashboards.yml`](resources/dashboards.yml) | The two dashboards (Phases 6 and 7) |
+| [`resources/alerts.yml`](resources/alerts.yml) | The SQL alert for failed job runs (Phase 7) |
 
 ### Deploy and run
 
@@ -492,6 +517,25 @@ None. Every system table needed was readable, so no alternative source was requi
 
 The dashboard uses individual data permissions, so a viewer also needs access to the system tables.
 
+### SQL alert for a failed run (stretch goal)
+
+The alert `meridian_t11_job_failure_alert` is deployed by the bundle from [`resources/alerts.yml`](resources/alerts.yml). It reads the result of the latest finished job run from `system.lakeflow.job_run_timeline`.
+
+- **Condition:** it triggers when `last_run_failed` is 1, which means the result is `FAILED`, `ERROR` or `TIMED_OUT`.
+- **Notification:** an email to the user who deployed the bundle, when the alert triggers and when it returns to normal.
+- **Schedule:** every day at 07:00 India time, one hour after the job, because system tables are delayed. Like the job, it is paused in `dev` and active in `prod`.
+- **Why it is separate from the job email:** the job sends its own email as soon as it fails (Phase 5). The alert checks the recorded result from outside the job.
+
+The alert query was tested against the real run history by limiting it to three past moments:
+
+| Moment | Latest result | `last_run_failed` |
+|---|---|---|
+| After the first failed run | `ERROR` | 1 |
+| After the deliberate failure from Phase 5 | `ERROR` | 1 |
+| After the repair | `SUCCEEDED` | 0 |
+
+This tests the query and the condition. The email itself has not been tested with a live failure.
+
 ### Evidence
 
 - [Run health page](evidence/p7_run_health.png)
@@ -505,6 +549,7 @@ The dashboard uses individual data permissions, so a viewer also needs access to
 - [Query history system table](https://docs.databricks.com/aws/en/admin/system-tables/query-history)
 - [Lineage system tables](https://docs.databricks.com/aws/en/admin/system-tables/lineage)
 - [Pipeline event log](https://docs.databricks.com/aws/en/ldp/monitor-event-logs)
+- [SQL alerts](https://docs.databricks.com/aws/en/sql/user/alerts/)
 
 ## Phase 8 Genie Agent
 

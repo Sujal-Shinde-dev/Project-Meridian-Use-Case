@@ -1,0 +1,41 @@
+# SQL alert: emails the owner when the latest finished job run did not succeed
+resources:
+  alerts:
+    job_failure:
+      display_name: meridian_${var.trainee}_job_failure_alert
+      warehouse_id: ${var.warehouse_id}
+
+      # Returns one row. last_run_failed is 1 if the latest finished run failed, otherwise 0.
+      # Runs that are still going have no result_state yet, so they are left out.
+      query_text: |
+        SELECT
+          CASE WHEN MAX_BY(result_state, period_end_time) IN ('FAILED', 'ERROR', 'TIMED_OUT')
+               THEN 1 ELSE 0 END AS last_run_failed,
+          MAX_BY(result_state, period_end_time) AS last_result,
+          MAX_BY(run_id, period_end_time) AS last_run_id
+        FROM system.lakeflow.job_run_timeline
+        WHERE job_id IN (
+            SELECT job_id FROM system.lakeflow.jobs WHERE name = 'meridian_${var.trainee}_job'
+          )
+          AND result_state IS NOT NULL
+
+      evaluation:
+        source:
+          name: last_run_failed
+        comparison_operator: EQUAL
+        threshold:
+          value:
+            double_value: 1
+        empty_result_state: OK
+        notification:
+          notify_on_ok: true
+          subscriptions:
+            - user_email: ${workspace.current_user.userName}
+
+      custom_summary: "Meridian job: latest run check is {{ALERT_STATUS}}"
+      custom_description: "Result of the latest finished run of meridian_${var.trainee}_job. Open the Meridian Operations dashboard to see which task failed."
+
+      # Every day at 07:00 India time, one hour after the job, because system tables are delayed
+      schedule:
+        quartz_cron_schedule: 0 0 7 * * ?
+        timezone_id: Asia/Kolkata

@@ -630,7 +630,7 @@ Five countries (France, Germany, Italy, Netherlands, Sweden) have no known suppl
 ### Connection
 
 - **Connector:** the Databricks connector in Power BI Desktop, connected to the SQL warehouse `Serverless Starter Warehouse`.
-- **Authentication:** OAuth. No personal access token was created, so there is none to store or revoke. Power BI keeps the login on the computer, not in the report file.
+- **Authentication:** OAuth. No personal access token was created for Power BI, so there is none to store or revoke for it (the CI/CD token is separate, see Phase 5). Power BI keeps the login on the computer, not in the report file.
 - **Tables:** `dim_franchises`, `fct_franchise_monthly_revenue` and `fct_reviews`. Both facts link to `dim_franchises` on `franchise_id`.
 
 ### Import or DirectQuery
